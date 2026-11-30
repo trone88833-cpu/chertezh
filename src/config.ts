@@ -81,7 +81,7 @@ export const STAGES: { n: number; tag: string; title: string }[] = [
 ];
 
 /** Сколько этапов построено в этой версии кода. Выше — переключатель не пускает. */
-export const MAX_BUILT_STAGE = 6;
+export const MAX_BUILT_STAGE = 7;
 
 export const FONT_UI = '"Inter", system-ui, sans-serif';
 export const FONT_MONO = '"JetBrains Mono", ui-monospace, monospace';

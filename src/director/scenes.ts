@@ -319,6 +319,31 @@ export const SCENES: SceneDef[] = [
     setup: (a) => (a.shell.setTab('frame'), a.frameOpts({ rays: false }, 0), a.raysSetup(), a.rig.cut(P.door)),
     cues: [{ t: 5, run: (a) => a.frameOpts({ rays: true }) }],
   },
+  {
+    id: 's7-push',
+    title: 'Этап 7 · Толчок: кукла и мышцы',
+    stage: 7,
+    duration: 12,
+    world: 'quarter',
+    setup: (a) => (a.shell.setTab('systems'), a.view.setLayer('helpers', true), a.rig.cut(P.dummies)),
+    cues: [{ t: 1, run: (a) => a.runScript(preset('Толчок').name, preset('Толчок').cubes) }],
+  },
+  {
+    id: 's7-retarget',
+    title: 'Этап 7 · Одна запись — два тела, подгонка',
+    stage: 7,
+    duration: 16,
+    world: 'quarter',
+    setup: (a) => (a.shell.setTab('console'), a.view.setLayer('helpers', true), a.rig.cut(P.retarget)),
+    cues: [
+      { t: 0.5, run: (a) => a.runScript(preset('Подгонка').name, preset('Подгонка').cubes) },
+      { t: 3.0, run: (a) => a.rig.goTo(P.retargetShort, 0.8) },
+      { t: 4.4, run: (a) => a.rig.goTo(P.retargetTall, 0.8) },
+      { t: 6.0, run: (a) => a.rig.goTo(P.retarget, 0.8) },
+      { t: 9.2, run: (a) => a.rig.goTo(P.retargetShort, 0.8) },
+      { t: 10.8, run: (a) => a.rig.goTo(P.retargetTall, 0.8) },
+    ],
+  },
 ];
 
 export function sceneById(id: string) {

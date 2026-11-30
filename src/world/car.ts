@@ -130,6 +130,11 @@ export function buildCarMesh(model: CarModelId, color: string): THREE.Group {
 export const SEATS = { driver: { x: 0.38, y: 0.5, z: 0.0 }, rear: { x: -0.36, y: 0.52, z: -0.95 } };
 export const STEER = { x: 0.38, y: 0.92, z: 0.48, tilt: -0.45 };
 
+/** Колесо только для картинки (машины без физики, этап 7). */
+export function buildWheelVisual(): THREE.Object3D {
+  return buildWheel().pivot;
+}
+
 /** Колесо: шина и диск; поворачивается узлом-«рулём», крутится сама шина. */
 function buildWheel(): { pivot: THREE.Object3D; spin: THREE.Object3D } {
   const pivot = new THREE.Object3D();

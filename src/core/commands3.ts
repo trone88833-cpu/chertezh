@@ -10,6 +10,7 @@ import type { Car } from '../world/car';
 import type { MissionActors } from '../world/mission';
 import type { SoundSystem } from '../audio/mixer';
 import { MUSIC_EVENTS } from '../audio/city';
+import type { BodiesSystem } from './bodies';
 
 /** Что нужно миссии от мира, кроме общего. */
 export interface MissionWorld extends GameWorld {
@@ -29,6 +30,11 @@ export function bindMission(w: MissionWorld) {
   M = w;
 }
 let S: SoundSystem | null = null;
+let B: BodiesSystem | null = null;
+/** цех «Тела» (с этапа 7) */
+export function bindBodies(b: BodiesSystem) {
+  B = b;
+}
 /** звуковой цех (с этапа 4) */
 export function bindSound(s: SoundSystem) {
   S = s;
@@ -398,3 +404,80 @@ PRESETS.push({
   ],
 });
 PRESETS.push({ name: 'Хлопок', stage: 5, cubes: [{ cmd: 'clap', args: { где: 'у контейнера' } }] });
+
+// ───────── этап 7: тела ─────────
+Object.assign(COMMANDS, {
+  push_dummy: {
+    id: 'push_dummy',
+    title: 'Толкни манекена',
+    stage: 7,
+    ws: 'bodies',
+    native: 'толчок отдают телу с мышцами, и оно само решает, устоять или упасть',
+    args: [
+      { key: 'кого', label: 'кого', options: () => ['куклу', 'с мышцами'] },
+      { key: 'сила', label: 'сила', options: () => ['слабо', 'сильно'] },
+    ],
+    *run(c: CmdCtx, a: Record<string, string>, cube: Cube) {
+      yield* c.send('script', 'exec');
+      yield* c.send('exec', 'bodies');
+      const d = B?.dummies.find((x) => (a.кого === 'куклу' ? x.limpOnPush : !x.limpOnPush));
+      if (!d) {
+        cube.status = 'fail';
+        return;
+      }
+      const imp = a.сила === 'сильно' ? 70 : 25;
+      d.push(new THREE.Vector3(0, 0, -1), imp);
+      c.log(`Тела: толчок ${imp} Н·с в грудь — ${d.mode === 'кукла' ? 'у куклы мышц нет, она просто падает' : 'мышцы тянут суставы к позе «стоя», щиколотки держат равновесие'}`, 'info', 'bodies');
+      for (let i = 0; i < 75; i++) {
+        cube.note = `${d.state} · шагов ${d.steps}`;
+        yield WAIT;
+      }
+      cube.note = '';
+      c.log(`Тела: ${d.fallen ? 'упал' : 'устоял'}${d.steps ? `, шагов: ${d.steps}` : ''}`, d.fallen ? 'warn' : 'ok', 'bodies');
+    },
+  },
+  play_clip: {
+    id: 'play_clip',
+    title: 'Сыграй запись: сесть и взять руль',
+    stage: 7,
+    ws: 'bodies',
+    native: 'одна запись на любое тело; подгонка — по разметке касаний',
+    args: [{ key: 'подгонка', label: 'подгонка', options: () => ['выкл', 'вкл'] }],
+    *run(c: CmdCtx, a: Record<string, string>, cube: Cube) {
+      yield* c.send('script', 'exec');
+      yield* c.send('exec', 'bodies');
+      const R = B?.retarget;
+      if (!R) {
+        cube.status = 'fail';
+        return;
+      }
+      R.play(a.подгонка === 'вкл');
+      c.log(`Тела: запись «сесть и взять руль» (сделана на манекене 1,80 м) играет на низком и высоком, подгонка ${a.подгонка}`, 'info', 'bodies');
+      while (R.playing) {
+        cube.note = `кадр ${R.frame + 1} из 120`;
+        yield WAIT;
+      }
+      cube.note = '';
+      for (const r of R.report) c.log(`Тела: ${r.label} — до руля ${Math.round(r.handL * 100)} и ${Math.round(r.handR * 100)} см${r.head > 0 ? `, голова выше крыши на ${Math.round(r.head * 100)} см` : ', голова под крышей'} · догнуто: ${r.bent}`, r.handL < 0.035 && r.head <= 0 ? 'ok' : 'warn', 'bodies');
+    },
+  },
+});
+
+PRESETS.push({
+  name: 'Толчок',
+  stage: 7,
+  cubes: [
+    { cmd: 'push_dummy', args: { кого: 'куклу', сила: 'слабо' } },
+    { cmd: 'push_dummy', args: { кого: 'с мышцами', сила: 'слабо' } },
+    { cmd: 'push_dummy', args: { кого: 'с мышцами', сила: 'сильно' } },
+  ],
+});
+PRESETS.push({
+  name: 'Подгонка',
+  stage: 7,
+  cubes: [
+    { cmd: 'play_clip', args: { подгонка: 'выкл' } },
+    { cmd: 'wait', args: { секунд: '2' } },
+    { cmd: 'play_clip', args: { подгонка: 'вкл' } },
+  ],
+});

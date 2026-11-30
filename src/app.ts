@@ -47,6 +47,10 @@ import { SoundZones } from './viz/soundzones';
 import { LIFE_CATALOG } from './core/data';
 import { FramePipeline } from './viz/frame/pipeline';
 import { FrameView } from './ui/frameview';
+import { BodiesSystem } from './core/bodies';
+import { PhysDummy } from './world/ragdoll';
+import { RetargetDemo } from './world/retarget';
+import { bindBodies } from './core/commands3';
 
 /** Цех «Кадр» в такте: готовит список того, что видно (настоящая работа, её время идёт в профайлер). */
 class RenderPrep implements TickSystem {
@@ -119,6 +123,7 @@ export class App implements GameWorld, MissionWorld {
   private soundZones!: SoundZones;
   readonly pipeline: FramePipeline;
   private frameView: FrameView | null = null;
+  readonly bodies = new BodiesSystem();
   /** телефон: лучей нет */
   readonly phone = matchMedia('(pointer: coarse)').matches;
   private soundChip: HTMLButtonElement | null = null;
@@ -132,6 +137,7 @@ export class App implements GameWorld, MissionWorld {
     bindWorld(this);
     bindMission(this);
     bindSound(this.sound);
+    bindBodies(this.bodies);
     this.shell = new EditorShell(mount);
     this.view = new View(this.shell.canvas, this.shell.viewport);
     this.rig = new CameraRig(this.view.camera, this.shell.canvas);
@@ -271,6 +277,7 @@ export class App implements GameWorld, MissionWorld {
     this.runner.reset();
     this.anim.reset();
     this.sound.reset(seed);
+    this.bodies.reset();
     this.walker = null;
     this.sign = null;
     this.actors = null;
@@ -281,6 +288,7 @@ export class App implements GameWorld, MissionWorld {
     this.engine.add(this.anim);
     this.engine.add(this.physics);
     this.engine.add(this.sound);
+    this.engine.add(this.bodies);
     this.engine.add(this.renderPrep);
     if (stage >= 2) {
       this.engine.tempo = 'commands';
@@ -290,6 +298,7 @@ export class App implements GameWorld, MissionWorld {
     } else this.clearStagePanels();
     if (stage >= 3 && kind === 'quarter') this.setupMission();
     if (stage >= 4 && kind === 'quarter') this.setupSound(seed);
+    if (stage >= 7 && kind === 'quarter') this.setupBodies();
     if (stage >= 4) {
       this.engine.tempo = 'real';
       this.ensureSoundPanel();
@@ -403,6 +412,20 @@ export class App implements GameWorld, MissionWorld {
     const pp = this.level.pingpong;
     if (pp) pp.onSound = (what, pos, sp) => this.sound.play(what === 'ракетка' ? 'мяч о ракетку' : 'мяч о стол', pos, { скорость: sp }, what === 'ракетка' ? 'мяч: ракетка' : what === 'стол' ? 'мяч: стол' : 'мяч: земля', 'physics');
     this.console.add(`Звуковой цех: в квартале ${this.sound.voices.length} постоянных звуков, ${this.sound.birds.length} птиц, прохожий, вывеска на ветру. В колонки — 100 самых громких.`, 'ok');
+  }
+
+/** Этап 7: два манекена из кусков (кукла и с мышцами) и две машины для одной записи на разные тела. */
+  private setupBodies() {
+    const a = new PhysDummy(this.physics, this.level.root, new THREE.Vector3(-46, 0.14, 5.6), Math.PI, 'Кукла');
+    a.limpOnPush = true;
+    const b = new PhysDummy(this.physics, this.level.root, new THREE.Vector3(-42.5, 0.14, 5.6), Math.PI, 'С мышцами');
+    this.bodies.dummies.push(a, b);
+    for (const d of [a, b])
+      this.level.entities.push({ name: d.man.tag ? (d === a ? 'Кукла' : 'С мышцами') : 'манекен', type: 'тело из 14 кусков', obj: d.man, info: () => [['мышцы', d.mode === 'кукла' ? 'нет' : 'есть'], ['сейчас', d.state], ['шагов', String(d.steps)], ['центр масс', `${d.com.y.toFixed(2).replace('.', ',')} м`]] });
+    const r = new RetargetDemo(this.level.root, [new THREE.Vector3(-57, 0, -1.9), new THREE.Vector3(-50, 0, -1.9)], [1.55, 2.02], ['Низкий 1,55', 'Высокий 2,02']);
+    this.bodies.retarget = r;
+    this.level.entities.push({ name: 'Одна запись — два тела', type: 'подгонка', obj: r.group, info: () => r.report.flatMap((x) => [[x.label, `до руля ${Math.round(x.handL * 100)} / ${Math.round(x.handR * 100)} см${x.head > 0 ? `, голова выше крыши на ${Math.round(x.head * 100)} см` : ''}`] as [string, string]]) });
+    this.console.add('Тела: два манекена из 14 кусков (кукла и с мышцами), одна запись «сесть и взять руль» на низком и высоком.', 'ok');
   }
 
   private ensureFramePanel() {
@@ -644,6 +667,8 @@ export class App implements GameWorld, MissionWorld {
       }
       case 'memory':
         return [`проц. ${this.memory.used('sys')}/${this.memory.cells} ячеек`, `видео ${this.memory.used('gfx')}/${this.memory.cells} · ${kb(this.memory.used('gfx') * this.memory.cellBytes)}`];
+      case 'bodies':
+        return [`манекенов из кусков: ${this.bodies.dummies.length}`, this.bodies.retarget ? `подгонка ${this.bodies.retarget.retarget ? 'вкл' : 'выкл'}` : 'нет записи'];
       case 'sound':
         return [`заявок ${this.sound.voices.length} · в колонках ${this.sound.liveCount}`, `${ms(avg.ms.sound)} · очередь каждые 15 мс`];
       default:
@@ -777,6 +802,7 @@ export class App implements GameWorld, MissionWorld {
     this.physics.sync(e.alpha);
     this.level.pingpong?.animate(e.vt, engineDt, (e.tickNo + e.alpha) * TICK);
     for (const c of this.cars) c.updateWheels();
+    for (const d of this.bodies.dummies) d.updateVisual(this.view.layers.helpers);
     if (this.view.layers.debug) {
       const d = this.physics.world.debugRender();
       const g = this.physDebug.geometry;
