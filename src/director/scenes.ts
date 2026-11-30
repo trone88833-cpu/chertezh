@@ -87,6 +87,26 @@ export const SCENES: SceneDef[] = [
     setup: (a) => (a.shell.setTab('console'), a.setTempo('real'), a.rig.cut(P.street)),
     cues: [{ t: 0.5, run: (a) => a.runScript(PRESETS[1].name, PRESETS[1].cubes) }],
   },
+  {
+    id: 's3-mission',
+    title: 'Этап 3 · «Таран витрины» из 9 кубиков',
+    stage: 3,
+    duration: 60,
+    world: 'quarter',
+    setup: (a) => (a.shell.setTab('systems'), a.rig.cut(P.house)),
+    cues: [
+      { t: 0.8, run: (a) => a.runScript(PRESETS[2].name, PRESETS[2].cubes) },
+      {
+        t: 1,
+        when: (a) => a.runner.active?.cube.cmd === 'drive_window',
+        run: (a) => {
+          const car = a.findCar('седан');
+          if (car) a.rig.followTarget(() => car.root.position.clone(), new THREE.Vector3(-7, 4.2, 8), 48, 0.35);
+        },
+      },
+      { t: 1, when: (a) => a.runner.active?.cube.cmd === 'play_destruction', run: (a) => a.rig.goTo(P.showroom, 1.2) },
+    ],
+  },
 ];
 
 export function sceneById(id: string) {

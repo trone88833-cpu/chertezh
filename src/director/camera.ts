@@ -100,6 +100,7 @@ export class CameraRig {
       this.controls.update();
       this.pos.copy(this.cam.position);
       this.look.copy(this.controls.target);
+      this.applyShake();
       return;
     }
     if (this.move) {
@@ -134,7 +135,12 @@ export class CameraRig {
     this.cam.position.copy(this.pos);
     this.cam.fov = this.fov;
     this.cam.lookAt(this.look);
-    // тряска: только на ударах, быстро затухает (детерминированный шум от времени)
+    this.applyShake();
+    this.cam.updateProjectionMatrix();
+  }
+
+  /** тряска: только на ударах, быстро затухает (детерминированный шум от времени) */
+  private applyShake() {
     let sx = 0,
       sy = 0;
     this.shakes = this.shakes.filter((s) => this.t - s.t0 < s.len * 1.5);

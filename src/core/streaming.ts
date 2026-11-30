@@ -99,6 +99,18 @@ export class Loader implements TickSystem {
     return true;
   }
 
+  /** Положить файл в память сразу (данные, загруженные заранее вместе с уровнем). */
+  preload(e: Engine, name: string) {
+    const f = this.disk.get(name);
+    if (!f || this.loaded.has(name)) return;
+    const sys = this.memory.alloc(f.name, 'sys', f.sys);
+    const gfx = this.memory.alloc(f.name, 'gfx', f.gfx);
+    if (sys) sys.filled = f.sys;
+    if (gfx) gfx.filled = f.gfx;
+    this.loaded.add(name);
+    this.done.unshift({ file: f, read: f.sys + f.gfx, state: 'done', startTick: e.tickNo, doneTick: e.tickNo, sys, gfx });
+  }
+
   tick(e: Engine) {
     let budget = this.tables.движок.скорость_диска_кб * 1024 * TICK;
     this.current = null;

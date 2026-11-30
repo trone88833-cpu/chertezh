@@ -1,0 +1,235 @@
+// Приказы миссии «Таран витрины» (этап 3): машина с двумя людьми таранит витрину автосалона — из кубиков.
+// Приказы к звуку уходят в звуковой цех, которого ещё нет, и упираются в пустоту.
+import * as THREE from 'three';
+import { COMMANDS, PRESETS, type GameWorld } from './commands';
+import { groupDigits, jenkins } from './hash';
+import { WAIT, type CmdCtx, type CmdGen, type Cube } from './script';
+import type { AnimSystem } from './animsys';
+import type { Car } from '../world/car';
+import type { MissionActors } from '../world/mission';
+
+/** Что нужно миссии от мира, кроме общего. */
+export interface MissionWorld extends GameWorld {
+  anim: AnimSystem;
+  actors: MissionActors | null;
+  seatPeds(car: Car): void;
+  givePistol(): void;
+  /** проиграть записанное разрушение витрины; снимает стекло с физики */
+  playGlass(): boolean;
+  shake(seconds: number): void;
+  windowPath(): THREE.Vector3[];
+  glassZ: number;
+}
+
+let M: MissionWorld;
+export function bindMission(w: MissionWorld) {
+  M = w;
+}
+
+/** Ждать файл в загрузчике (как в commands.ts, но для любого файла). */
+function* load(c: CmdCtx, file: string, cube: Cube): CmdGen {
+  if (M.loader.isLoaded(file)) {
+    c.log(`Загрузчик: «${file}» уже в памяти`, 'ok', 'loader');
+    return;
+  }
+  yield* c.send('exec', 'loader');
+  if (!M.loader.request(c.e, file)) return;
+  let polls = 0;
+  while (!M.loader.isLoaded(file)) {
+    polls++;
+    cube.note = `ждёт загрузку «${file}» · ${Math.round(M.loader.progress(file) * 100)} % · спросил ${polls} раз`;
+    c.e.emit({ type: 'pulse', from: 'script', to: 'exec', kind: 'routine', dur: 0.25 });
+    yield WAIT;
+  }
+  cube.note = '';
+  c.log(`Скрипт дождался «${file}»: спрашивал «загружено?» ${polls} раз`, 'ok', 'script');
+}
+
+/** Приказ звуковому цеху. Пока цеха нет — импульс упирается в пустой блок. */
+function* soundOrder(c: CmdCtx, what: string, cube: Cube): CmdGen {
+  yield* c.send('script', 'exec');
+  if (!c.e.built('sound')) {
+    c.e.emit({ type: 'pulse', from: 'exec', to: 'sound', kind: 'command', dur: 0.65 });
+    yield { show: 0.9, kind: 'cmd' };
+    c.e.emit({ type: 'blocked', ws: 'sound', reason: what });
+    c.log(`Звук: цеха нет — «${what}» выполнить некому`, 'err', 'sound');
+    cube.status = 'skip';
+    return;
+  }
+  yield* c.send('exec', 'sound');
+}
+
+Object.assign(COMMANDS, {
+  load_pose: {
+    id: 'load_pose',
+    title: 'Загрузи позу и жди',
+    stage: 3,
+    ws: 'anim',
+    native: 'скрипт просит загрузить набор поз и ждёт по кадру, пока он окажется в памяти',
+    args: [{ key: 'поза', label: 'поза', options: () => ['напряжённый водитель'] }],
+    *run(c: CmdCtx, a: Record<string, string>, cube: Cube) {
+      yield* c.send('script', 'exec');
+      yield* c.hash(a.поза);
+      yield* load(c, 'pose_tense_driver.clip', cube);
+      c.log(`Анимация: поза «${a.поза}» готова — 13 костей, 120 кадров`, 'ok', 'anim');
+    },
+  },
+  seat_peds: {
+    id: 'seat_peds',
+    title: 'Посади в машину',
+    stage: 3,
+    ws: 'anim',
+    native: 'людей сажают в машину мгновенно, а позу за рулём включают отдельным приказом',
+    args: [
+      { key: 'за_руль', label: 'за руль', options: () => ['водитель'] },
+      { key: 'назад', label: 'назад', options: () => ['напарник'] },
+      { key: 'машина', label: 'машина', options: () => M.tables.машины.map((r) => r.имя) },
+    ],
+    *run(c: CmdCtx, a: Record<string, string>, cube: Cube) {
+      yield* c.send('script', 'exec');
+      yield* c.hash(a.за_руль, a.назад, a.машина);
+      const car = M.findCar(a.машина);
+      if (!car || !M.actors) {
+        c.log(`Нет машины «${a.машина}» в мире`, 'err', 'script');
+        cube.status = 'fail';
+        return;
+      }
+      yield* c.send('exec', 'anim');
+      M.seatPeds(car);
+      const tense = M.loader.isLoaded('pose_tense_driver.clip');
+      c.log(`Анимация: водитель за рулём${tense ? ' в позе «напряжённый водитель»' : ' (поза не загружена — сидит обычно)'}, напарник сзади`, tense ? 'ok' : 'warn', 'anim');
+    },
+  },
+  give_item: {
+    id: 'give_item',
+    title: 'Дай предмет в руку',
+    stage: 3,
+    ws: 'anim',
+    native: 'предмет создают отдельно и крепят к кости руки по её номеру',
+    args: [
+      { key: 'предмет', label: 'предмет', options: () => ['пистолет'] },
+      { key: 'кому', label: 'кому', options: () => ['напарник'] },
+      { key: 'кость', label: 'кость', options: () => ['правая кисть'] },
+    ],
+    *run(c: CmdCtx, a: Record<string, string>, cube: Cube) {
+      yield* c.send('script', 'exec');
+      yield* c.hash(a.предмет, a.кость);
+      yield* load(c, 'pistol.mdl', cube);
+      yield* c.send('exec', 'anim');
+      M.givePistol();
+      const h = jenkins('handR');
+      M.anim.attachments.push({ item: a.предмет, ped: a.кому, bone: a.кость, boneHash: h });
+      c.log(`Анимация: «${a.предмет}» прикреплён к кости «${a.кость}» (№ ${groupDigits(h)}) — теперь двигается вместе с рукой`, 'ok', 'anim');
+    },
+  },
+  engine_sound: {
+    id: 'engine_sound',
+    title: 'Поставь машине мотор',
+    stage: 3,
+    ws: 'sound',
+    native: 'машине на время миссии подменяют звук мотора на особый',
+    args: [
+      { key: 'машина', label: 'машина', options: () => M.tables.машины.map((r) => r.имя) },
+      { key: 'мотор', label: 'мотор', options: () => ['злой'] },
+    ],
+    *run(c: CmdCtx, a: Record<string, string>, cube: Cube) {
+      yield* soundOrder(c, `мотор «${a.мотор}» для «${a.машина}»`, cube);
+    },
+  },
+  audio_scene: {
+    id: 'audio_scene',
+    title: 'Включи звуковую сцену',
+    stage: 3,
+    ws: 'sound',
+    native: 'на время эпизода включают звуковую сцену: одни шины громче, другие тише',
+    args: [{ key: 'сцена', label: 'сцена', options: () => ['таран автосалона'] }],
+    *run(c: CmdCtx, a: Record<string, string>, cube: Cube) {
+      yield* soundOrder(c, `звуковая сцена «${a.сцена}»`, cube);
+    },
+  },
+  drive_window: {
+    id: 'drive_window',
+    title: 'Веди машину к витрине',
+    stage: 3,
+    ws: 'physics',
+    native: 'машину к витрине ведёт игрок, а скрипт каждый кадр проверяет, въехал ли нос машины в зону у витрины',
+    args: [{ key: 'машина', label: 'машина', options: () => M.tables.машины.map((r) => r.имя) }],
+    *run(c: CmdCtx, a: Record<string, string>, cube: Cube) {
+      yield* c.send('script', 'exec');
+      const car = M.findCar(a.машина);
+      if (!car) {
+        cube.status = 'fail';
+        return;
+      }
+      yield* c.send('exec', 'physics');
+      car.driveTo(M.windowPath(), 10.5);
+      c.log(`Физика: «${a.машина}» разгоняется к витрине — газ, руль и тормоз каждый подшаг`, 'info', 'physics');
+      for (;;) {
+        const p = car.body.translation();
+        const toGlass = p.z - 2.35 - M.glassZ; // от бампера до стекла
+        cube.note = `едет к витрине · ${Math.max(0, toGlass).toFixed(1).replace('.', ',')} м · ${Math.round(car.speed * 3.6)} км/ч`;
+        if (toGlass < 1.2) break;
+        yield WAIT;
+      }
+      cube.note = '';
+      c.log(`«${a.машина}» у витрины на скорости ${Math.round(car.speed * 3.6)} км/ч`, 'ok', 'physics');
+    },
+  },
+  play_destruction: {
+    id: 'play_destruction',
+    title: 'Проиграй разрушение',
+    stage: 3,
+    ws: 'anim',
+    native: 'разрушение записано заранее, миссия только включает нужную стадию записи',
+    args: [{ key: 'что', label: 'что', options: () => ['витрина автосалона'] }],
+    *run(c: CmdCtx, a: Record<string, string>, cube: Cube) {
+      yield* c.send('script', 'exec');
+      yield* c.hash(a.что);
+      yield* load(c, 'showroom_window.rec', cube);
+      yield* c.send('exec', 'anim');
+      if (M.playGlass()) c.log(`Анимация: проигрываю запись «${a.что}» — осколки летят по заранее записанным кадрам, физика их не считает`, 'ok', 'anim');
+      else c.log('Витрина уже разбита', 'warn', 'anim');
+    },
+  },
+  portal_broken: {
+    id: 'portal_broken',
+    title: 'Скажи звуку: окно разбито',
+    stage: 3,
+    ws: 'sound',
+    native: 'после разрушения звук снаружи и внутри салона слышен через пролом, а не через стекло',
+    args: [{ key: 'окно', label: 'окно', options: () => ['витрина автосалона'] }],
+    *run(c: CmdCtx, a: Record<string, string>, cube: Cube) {
+      yield* soundOrder(c, `проём «${a.окно}» теперь открыт`, cube);
+    },
+  },
+  shake: {
+    id: 'shake',
+    title: 'Тряхни экран',
+    stage: 3,
+    ws: 'render',
+    native: 'тряска только на ударе — короткая и затухающая',
+    args: [{ key: 'секунд', label: 'сколько', options: () => ['0,5'] }],
+    *run(c: CmdCtx, a: Record<string, string>) {
+      yield* c.send('script', 'exec');
+      yield* c.send('exec', 'render');
+      M.shake(Number(a.секунд.replace(',', '.')));
+      c.log(`Кадр: тряска ${a.секунд} с, затухает`, 'ok', 'render');
+    },
+  },
+});
+
+PRESETS.push({
+  name: 'Таран витрины',
+  stage: 3,
+  cubes: [
+    { cmd: 'load_pose', args: { поза: 'напряжённый водитель' } },
+    { cmd: 'seat_peds', args: { за_руль: 'водитель', назад: 'напарник', машина: 'седан' } },
+    { cmd: 'give_item', args: { предмет: 'пистолет', кому: 'напарник', кость: 'правая кисть' } },
+    { cmd: 'engine_sound', args: { машина: 'седан', мотор: 'злой' } },
+    { cmd: 'audio_scene', args: { сцена: 'таран автосалона' } },
+    { cmd: 'drive_window', args: { машина: 'седан' } },
+    { cmd: 'play_destruction', args: { что: 'витрина автосалона' } },
+    { cmd: 'portal_broken', args: { окно: 'витрина автосалона' } },
+    { cmd: 'shake', args: { секунд: '0,5' } },
+  ],
+});

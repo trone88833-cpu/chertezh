@@ -27,6 +27,11 @@ import { ScriptPanel } from './ui/scriptpanel';
 import { TablesPanel } from './ui/tablespanel';
 import { StreamView } from './ui/streamview';
 import { groupDigits, jenkins } from './core/hash';
+import { AnimSystem } from './core/animsys';
+import { bindMission, type MissionWorld } from './core/commands3';
+import { MissionActors, buildPistol, makeTenseClip, type Clip } from './world/mission';
+import { GlassShards, recordGlassBreak, type GlassRecording } from './world/glassbreak';
+import { SHOWROOM } from './world/level';
 
 /** Цех «Кадр» в такте: готовит список того, что видно (настоящая работа, её время идёт в профайлер). */
 class RenderPrep implements TickSystem {
@@ -43,7 +48,7 @@ class RenderPrep implements TickSystem {
 
 type BuildAnim = { id: WorkshopId; t0: number; dur: number; fired: boolean };
 
-export class App implements GameWorld {
+export class App implements GameWorld, MissionWorld {
   readonly shell: EditorShell;
   readonly view: View;
   readonly engine = new Engine();
@@ -80,6 +85,13 @@ export class App implements GameWorld {
   readonly hasher = new Hasher();
   readonly runner: ScriptRunner;
   cars: Car[] = [];
+  // ── этап 3: анимация, действующие лица, записанное разрушение
+  readonly anim = new AnimSystem();
+  actors: MissionActors | null = null;
+  private tenseClip: Clip = makeTenseClip();
+  private glassRec: GlassRecording | null = null;
+  private shards: GlassShards | null = null;
+  readonly glassZ = SHOWROOM.glassZ;
   private scriptPanel: ScriptPanel | null = null;
   private tablesPanel: TablesPanel | null = null;
   private streamView: StreamView | null = null;
@@ -87,6 +99,7 @@ export class App implements GameWorld {
   constructor(mount: HTMLElement) {
     this.runner = new ScriptRunner(new CmdCtx(this.engine, this.hasher), COMMANDS);
     bindWorld(this);
+    bindMission(this);
     this.shell = new EditorShell(mount);
     this.view = new View(this.shell.canvas, this.shell.viewport);
     this.rig = new CameraRig(this.view.camera, this.shell.canvas);
@@ -154,6 +167,11 @@ export class App implements GameWorld {
       const sys = JSON.stringify({ модель: m, части: mesh.children.map((c) => c.name || c.type), материалы: 6 }).length + 512;
       this.disk.add({ name: `${m}.mdl`, kind: 'модель', sys, gfx: meshBytes(mesh) });
     }
+    this.disk.add({ name: 'pose_tense_driver.clip', kind: 'анимация', sys: this.tenseClip.bytes, gfx: 0 });
+    this.disk.add({ name: 'pistol.mdl', kind: 'модель', sys: 380, gfx: meshBytes(buildPistol()) });
+    // разрушение витрины записываем один раз заранее — миссия потом только проигрывает запись
+    this.glassRec = recordGlassBreak(SHOWROOM.glassW, SHOWROOM.glassH, new THREE.Vector3(0, 0.9, 0), SHOWROOM.glassY0);
+    this.disk.add({ name: 'showroom_window.rec', kind: 'запись разрушения', sys: 1024, gfx: this.glassRec.bytes });
   }
 
   resize() {
@@ -178,9 +196,13 @@ export class App implements GameWorld {
     this.loader.reset();
     this.hasher.reset();
     this.runner.reset();
+    this.anim.reset();
+    this.actors = null;
+    this.shards = null;
     this.level.build(kind, this.physics, seed);
     this.engine.add(this.runner);
     this.engine.add(this.loader);
+    this.engine.add(this.anim);
     this.engine.add(this.physics);
     this.engine.add(this.renderPrep);
     if (stage >= 2) {
@@ -188,6 +210,7 @@ export class App implements GameWorld {
       this.ensureStagePanels();
       this.scriptPanel!.setStage(stage);
     } else this.clearStagePanels();
+    if (stage >= 3 && kind === 'quarter') this.setupMission();
     this.rig.t = 0;
     this.outliner.select(null);
     this.console.clear();
@@ -244,6 +267,49 @@ export class App implements GameWorld {
     this.runner.start(name ?? sp!.name, cubes ?? sp!.draft);
     this.paused = false;
     this.refreshToolbar();
+  }
+
+  /** Начало «Тарана витрины»: седан у дома (уже в памяти — загружен вместе с кварталом), рядом водитель и напарник. */
+  private setupMission() {
+    this.loader.preload(this.engine, 'sedan.mdl');
+    this.loader.preload(this.engine, 'showroom_window.rec');
+    const place = this.tables.места.find((p) => p.имя === 'у дома')!;
+    this.spawnCar(this.tables.машины[0], place);
+    const ppl = this.tables.люди;
+    this.actors = new MissionActors(this.level.root, { водитель: ppl[0].рост, напарник: ppl[1].рост });
+    this.anim.actors = this.actors;
+    this.level.entities.push(
+      { name: 'Водитель', type: 'манекен', obj: this.actors.driver, info: () => [['рост', `${ppl[0].рост} м`], ['поза', this.actors?.tense ? 'напряжённый водитель' : this.actors?.seated ? 'сидит' : 'стоит']] },
+      { name: 'Напарник', type: 'манекен', obj: this.actors.partner, info: () => [['рост', `${ppl[1].рост} м`], ['в руке', this.actors?.pistol ? 'пистолет (кость «правая кисть»)' : 'ничего']] },
+    );
+    this.shards = new GlassShards(this.glassRec!);
+    this.shards.group.position.set(SHOWROOM.x, 0, SHOWROOM.glassZ);
+    this.level.root.add(this.shards.group);
+    this.console.add('Миссия «Таран витрины»: седан у дома, рядом водитель и напарник. Модель седана и запись витрины уже в памяти — они грузятся вместе с кварталом.', 'ok');
+  }
+
+  seatPeds(car: Car) {
+    if (!this.actors) return;
+    this.actors.seat(car);
+    this.actors.tense = this.loader.isLoaded('pose_tense_driver.clip') ? this.tenseClip : null;
+  }
+  givePistol() {
+    this.actors?.attachPistol(this.actors.partner);
+  }
+  playGlass() {
+    if (!this.level.glassCollider || !this.shards || !this.glassRec) return false;
+    this.physics.world.removeCollider(this.level.glassCollider, true);
+    this.level.glassCollider = null;
+    if (this.level.glassGroup) this.level.glassGroup.children[0].visible = false;
+    this.anim.play('витрина автосалона', this.glassRec, this.shards, this.engine.tickNo);
+    return true;
+  }
+  shake(seconds: number) {
+    this.rig.shake(0.9, seconds);
+  }
+  windowPath() {
+    const S = SHOWROOM;
+    return [new THREE.Vector3(-2, 0, 1.9), new THREE.Vector3(8.5, 0, 0.6), new THREE.Vector3(S.x, 0, -3.6), new THREE.Vector3(S.x, 0, S.z - 1.5)];
   }
 
   // ───────── мир для приказов (GameWorld) ─────────
@@ -346,6 +412,11 @@ export class App implements GameWorld {
       }
       case 'disk':
         return [`файлов: ${this.disk.files.length}`, `${this.tables.движок.скорость_диска_кб} КБ/с`];
+      case 'anim': {
+        const a = this.anim;
+        if (a.rec) return [`запись «${a.rec.name}»`, `кадр ${Math.round(a.rec.frame)} из ${a.rec.data.frames.length}`];
+        return [this.actors?.tense ? 'поза: напряжённый водитель' : this.actors?.seated ? 'поза: сидит' : 'позы: стоят', `на костях: ${a.attachments.length} предм.`];
+      }
       case 'memory':
         return [`проц. ${this.memory.used('sys')}/${this.memory.cells} ячеек`, `видео ${this.memory.used('gfx')}/${this.memory.cells} · ${kb(this.memory.used('gfx') * this.memory.cellBytes)}`];
       default:

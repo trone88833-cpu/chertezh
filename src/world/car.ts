@@ -24,7 +24,7 @@ const DIMS: Record<CarModelId, Dims> = {
   coupe: { L: 4.4, W: 1.82, roofY: 1.3, wsZ: 0.55, roofF: -0.35, roofB: -0.95, rearZ: -1.6 },
 };
 export const WHEEL = { r: 0.34, w: 0.24, zF: 1.42, zR: -1.42, x: 0.78 };
-const BODY_Y = 0.62; // высота центра тела физики над землёй в покое
+export const BODY_Y = 0.62; // высота центра тела физики над землёй в покое
 
 /** Построить модель машины (то, что лежит «на диске» в файле модели). Начало — земля под центром. */
 export function buildCarMesh(model: CarModelId, color: string): THREE.Group {
@@ -65,7 +65,7 @@ export function buildCarMesh(model: CarModelId, color: string): THREE.Group {
   const cabGeo = new THREE.ExtrudeGeometry(c, { depth: d.W - 0.34, bevelEnabled: true, bevelSize: 0.04, bevelThickness: 0.04, bevelSegments: 2, curveSegments: 12 });
   cabGeo.rotateY(-Math.PI / 2);
   cabGeo.translate((d.W - 0.34) / 2, 0, 0);
-  const cab = new THREE.Mesh(cabGeo, glass('#142029', 0.82));
+  const cab = new THREE.Mesh(cabGeo, glass('#1a2a35', 0.5));
   cab.castShadow = true;
   g.add(cab);
   // крыша и стойки окраской кузова
@@ -97,9 +97,38 @@ export function buildCarMesh(model: CarModelId, color: string): THREE.Group {
   const grille = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.14, 0.04), dark);
   grille.position.set(0, 0.55, hl + 0.03);
   g.add(grille);
+  // салон: сиденья и руль (на руль ложатся руки водителя)
+  const seatMat = std('#2a2c30', 0.85);
+  for (const [sx, sz] of [
+    [SEATS.driver.x, SEATS.driver.z],
+    [-SEATS.driver.x, SEATS.driver.z],
+  ]) {
+    const base = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.12, 0.5), seatMat);
+    base.position.set(sx, 0.45, sz + 0.05);
+    g.add(base);
+    const backr = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.62, 0.1), seatMat);
+    backr.position.set(sx, 0.78, sz - 0.24);
+    backr.rotation.x = -0.18;
+    g.add(backr);
+  }
+  const bench = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.12, 0.5), seatMat);
+  bench.position.set(0, 0.47, SEATS.rear.z + 0.05);
+  g.add(bench);
+  const benchBack = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.55, 0.1), seatMat);
+  benchBack.position.set(0, 0.78, SEATS.rear.z - 0.26);
+  benchBack.rotation.x = -0.2;
+  g.add(benchBack);
+  const wheelRing = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.022, 8, 28), std('#1c1d20', 0.6));
+  wheelRing.position.set(STEER.x, STEER.y, STEER.z);
+  wheelRing.rotation.x = STEER.tilt;
+  g.add(wheelRing);
   g.name = model;
   return g;
 }
+
+/** Места в салоне (координаты модели: земля под центром, вперёд +z, влево +x). */
+export const SEATS = { driver: { x: 0.38, y: 0.5, z: 0.0 }, rear: { x: -0.36, y: 0.52, z: -0.95 } };
+export const STEER = { x: 0.38, y: 0.92, z: 0.48, tilt: -0.45 };
 
 /** Колесо: шина и диск; поворачивается узлом-«рулём», крутится сама шина. */
 function buildWheel(): { pivot: THREE.Object3D; spin: THREE.Object3D } {
@@ -161,7 +190,7 @@ export class Car {
     }
     this.root.add(visual);
     this.tag = nameTag(`${row.имя} · ${row.масса} кг`);
-    this.tag.position.set(0, 1.25, 0);
+    this.tag.position.set(0, 1.45, 0);
     this.root.add(this.tag);
     const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
     const w = phys.world;

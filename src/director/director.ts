@@ -3,7 +3,8 @@
 import type { App } from '../app';
 import type { LevelKind } from '../world/level';
 
-export type Cue = { t: number; run: (a: App) => void; note?: string };
+/** when — условие: кубик сработает в первый кадр после t, когда условие станет верным */
+export type Cue = { t: number; run: (a: App) => void; when?: (a: App) => boolean; note?: string };
 export type SceneDef = {
   id: string;
   title: string;
@@ -45,7 +46,9 @@ export class Director {
     if (!s || !this.playing) return;
     this.t += dt;
     while (this.next < s.cues.length && s.cues[this.next].t <= this.t + 1e-9) {
-      s.cues[this.next].run(this.app);
+      const c = s.cues[this.next];
+      if (c.when && !c.when(this.app)) break;
+      c.run(this.app);
       this.next++;
     }
     if (this.t >= s.duration) {
