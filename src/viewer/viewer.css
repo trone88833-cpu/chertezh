@@ -757,3 +757,17 @@
   padding: 8px 10px;
   margin: 0 0 12px;
 }
+/* кнопка действия тикета всегда видна: прилипает к низу карточки, даже если карточка длинная */
+.vw-card > .vw-row:last-child {
+  position: sticky;
+  bottom: -12px;
+  margin-bottom: -12px;
+  padding: 8px 0 12px;
+  background: #1b1e23;
+}
+/* короткие телефоны: мир и окно изнанки чуть ниже, чату и карточке больше места */
+@media (max-width: 820px) and (max-height: 780px) {
+  .editor.viewer {
+    grid-template-rows: 0 28vh 22vh minmax(0, 1fr);
+  }
+}

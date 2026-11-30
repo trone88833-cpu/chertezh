@@ -2,7 +2,7 @@
 // и видеокарты. Ячейки заполняются по мере чтения — видно, как модель «въезжает» в память.
 import { FONT_MONO, FONT_UI, UI } from '../config';
 import { POOL_BASE, POOL_RU, fileBytes, hex, kb, type Loader, type Pool } from '../core/streaming';
-import { FitCanvas } from './dom';
+import { FitCanvas, h } from './dom';
 
 const FILE_COLORS = ['#4fb3d9', '#e0a64a', '#6fcf8e', '#b98ce0', '#d9739a', '#8fa3c7', '#c9c36a'];
 
@@ -13,7 +13,10 @@ export class StreamView {
     parent: HTMLElement,
     private loader: Loader,
   ) {
-    this.c = new FitCanvas(parent);
+    // на телефоне три столбца не помещаются: слой шире окна (.sys-wide), окно листается вбок
+    const wide = h('div', 'sys-wide');
+    parent.appendChild(wide);
+    this.c = new FitCanvas(wide);
   }
 
   private color(name: string) {

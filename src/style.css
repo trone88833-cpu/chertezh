@@ -695,7 +695,8 @@ input.ti[type='color'] {
   height: 100%;
 }
 @media (max-width: 640px) {
-  .page[data-tab='systems'] {
+  .page[data-tab='systems'],
+  .page[data-tab='streaming'] {
     overflow-x: auto;
     overflow-y: hidden;
     overscroll-behavior-x: contain;
