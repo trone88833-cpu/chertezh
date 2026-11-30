@@ -90,6 +90,15 @@ export class Physics implements TickSystem {
     }
   }
 
+  /** Убрать тело из списка цеха (само тело удаляет его владелец). */
+  untrack(pb: PhysBody) {
+    const i = this.bodies.indexOf(pb);
+    if (i >= 0) this.bodies.splice(i, 1);
+  }
+  removeStep(fn: (dt: number) => void) {
+    this.beforeStep = this.beforeStep.filter((f) => f !== fn);
+  }
+
   /** Перенести положения тел в мир с учётом доли такта (плавно на 60 к/с). */
   sync(alpha: number) {
     for (const b of this.bodies) {

@@ -1,6 +1,7 @@
 // Исполнитель — сердце движка. Тридцать раз в секунду (такт 33,3 мс) по очереди:
 //   1) даёт поработать каждому скрипту (пока скрипт сам не скажет «подожди»),
-//   2) двигает физику, 3) анимацию, 4) отдаёт заявки звуку, 5) готовит кадр.
+//   2) даёт загрузчику дочитать файлы с диска, 3) двигает физику, 4) анимацию,
+//   5) отдаёт заявки звуку, 6) готовит кадр.
 // Время каждого цеха мерится по-настоящему (performance.now) — из этого строится полоска 33 мс.
 //
 // Два времени:
@@ -13,18 +14,25 @@
 import { TICK, type WorkshopId, WORKSHOPS } from '../config';
 import { FrameStats } from './framestats';
 
-export type Phase = 'scripts' | 'physics' | 'anim' | 'sound' | 'render';
-export const PHASES: Phase[] = ['scripts', 'physics', 'anim', 'sound', 'render'];
+export type Phase = 'scripts' | 'loader' | 'physics' | 'anim' | 'sound' | 'render';
+export const PHASES: Phase[] = ['scripts', 'loader', 'physics', 'anim', 'sound', 'render'];
 export const PHASE_WS: Record<Phase, WorkshopId> = {
   scripts: 'script',
+  loader: 'loader',
   physics: 'physics',
   anim: 'anim',
   sound: 'sound',
   render: 'render',
 };
 
-/** Шаг показа: движок задерживается на dur секунд времени показа (только в режиме «изнанка»). */
-export type ShowStep = { show: number };
+/**
+ * Шаг показа: движок задерживается на show секунд времени показа.
+ * kind 'cmd' — шаг внутри приказа скрипта (держим в режимах «приказы по шагам» и «такт по шагам»),
+ * kind 'phase' — передача хода цеху (держим только в режиме «такт по шагам»).
+ */
+export type ShowStep = { show: number; kind?: 'cmd' | 'phase' };
+/** Режимы времени: в реальном времени; приказы скрипта по шагам; весь такт по шагам. */
+export type Tempo = 'real' | 'commands' | 'explain';
 export type TickWork = void | Generator<ShowStep, void, void>;
 
 export interface TickSystem {
@@ -37,6 +45,7 @@ export type EngineEvent =
   | { type: 'tick'; n: number }
   | { type: 'phase'; phase: Phase; n: number }
   | { type: 'pulse'; from: string; to: string; kind: 'routine' | 'command' | 'reply' | 'error'; dur?: number; label?: string }
+  | { type: 'log'; text: string; level?: 'info' | 'ok' | 'warn' | 'err'; ws?: WorkshopId }
   | { type: 'blocked'; ws: WorkshopId; reason: string }
   | { type: 'custom'; name: string; data?: unknown };
 
@@ -44,7 +53,7 @@ type Listener = (ev: EngineEvent) => void;
 
 export class Engine {
   stage = 0;
-  tempo: 'real' | 'explain' = 'real';
+  tempo: Tempo = 'real';
   timeScale = 1;
   paused = false;
 
@@ -136,7 +145,8 @@ export class Engine {
       this.midTick = false;
       return;
     }
-    const d = this.tempo === 'explain' ? r.value.show : 0;
+    const k = r.value.kind ?? 'cmd';
+    const d = this.tempo === 'explain' || (this.tempo === 'commands' && k === 'cmd') ? r.value.show : 0;
     this.dwell = d;
     this.midTick = d > 0;
   }
@@ -150,7 +160,7 @@ export class Engine {
       if (list.length) {
         this.emit({ type: 'phase', phase, n: this.tickNo });
         // по шагам: исполнитель «отдаёт ход» цеху — импульс успевает добежать, только потом цех работает
-        if (this.tempo === 'explain') yield { show: this.phaseShow };
+        if (this.tempo === 'explain') yield { show: this.phaseShow, kind: 'phase' };
       }
       for (const sys of list) {
         let t0 = performance.now();

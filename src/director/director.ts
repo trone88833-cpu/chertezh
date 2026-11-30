@@ -1,6 +1,7 @@
 // Режиссёрский режим: сцена — это описание дубля (этап, мир, действия по времени, камера, слои).
 // Время режиссёра идёт строго по шагам кадра, поэтому один и тот же дубль повторяется до кадра.
 import type { App } from '../app';
+import type { LevelKind } from '../world/level';
 
 export type Cue = { t: number; run: (a: App) => void; note?: string };
 export type SceneDef = {
@@ -9,7 +10,7 @@ export type SceneDef = {
   stage: number;
   duration: number;
   /** что стоит в мире */
-  world: 'empty' | 'pingpong';
+  world: LevelKind;
   /** зерно случайности — меняешь зерно, получаешь другой, но тоже повторяемый дубль */
   seed?: string;
   setup?: (a: App) => void;

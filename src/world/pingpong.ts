@@ -1,52 +1,53 @@
-// Сцена первой главы: стол для пинг-понга, два манекена и мячик с настоящей физикой.
+// Стол для пинг-понга, два манекена и мячик с настоящей физикой (сцена первой главы).
 // Мячик ведёт цех «Физика» (Rapier): гравитация, отскок от стола с потерей энергии.
-// Удар ракеткой — это наш расчёт: куда и с какой скоростью отправить мяч, чтобы он перелетел
+// Удар ракеткой — наш расчёт: куда и с какой скоростью отправить мяч, чтобы он перелетел
 // сетку и упал на чужую половину. Всё на зерне — розыгрыш повторяется до кадра.
 import * as THREE from 'three';
-import { PAL } from '../config';
 import { RAPIER, type Physics, type PhysBody } from '../core/physics';
 import { Rng } from '../core/rng';
-import { edgesOf, emissiveMat, flatMat, lineMat, segments, shellMat } from '../viz/materials';
+import { std } from '../viz/materials';
 import { Mannequin } from './mannequin';
-import { addToWorld, type World } from './world';
 import { smooth } from '../viz/anim';
-import { TextLabel } from '../viz/text';
+import type { Entity } from './level';
 
 export const TABLE = { L: 2.74, W: 1.525, H: 0.76, T: 0.03, net: 0.1525 };
 const R_BALL = 0.02;
 const G = 9.81;
 
-export type PingPongStats = { hits: number; bounces: number; rally: number; speed: number; height: number; trail: { t: number; h: number; x: number }[] };
+export type PingPongStats = { hits: number; bounces: number; rally: number; speed: number; height: number; trail: { t: number; h: number }[] };
 
 export class PingPong {
   readonly group = new THREE.Group();
   readonly players: [Mannequin, Mannequin];
-  readonly paddles: THREE.Object3D[] = [];
   readonly ball: THREE.Mesh;
   ballBody!: PhysBody;
   private rng: Rng;
-  private lastHitter = 1; // кто бил последним (0 — слева, 1 — справа)
-  private bouncedOn = -1; // на чьей половине был отскок после удара
+  private lastHitter = 1;
+  private bouncedOn = -1;
   private missTimer = -1;
-  private swing = [-10, -10]; // время начала замаха
+  private swing = [-10, -10];
   private bodyZ = [0, 0];
   private bodyZv = [0, 0];
   readonly stats: PingPongStats = { hits: 0, bounces: 0, rally: 0, speed: 0, height: 0, trail: [] };
   private simT = 0;
   readonly center: THREE.Vector3;
+  readonly entities: Entity[] = [];
 
   constructor(
-    private world: World,
+    parent: THREE.Object3D,
     private phys: Physics,
-    at = new THREE.Vector3(-17, 0, 9),
+    at = new THREE.Vector3(0, 0, 0),
     seed = 'pingpong-1',
   ) {
     this.rng = new Rng(seed);
     this.center = at.clone();
     this.group.position.copy(at);
+    this.group.name = 'Стол для пинг-понга';
     this.buildTable();
-    const a = new Mannequin({ height: 1.78, label: 'ИГРОК 1' });
-    const b = new Mannequin({ height: 1.84, label: 'ИГРОК 2' });
+    const a = new Mannequin({ height: 1.78, label: 'Игрок 1' });
+    const b = new Mannequin({ height: 1.84, label: 'Игрок 2', color: '#bfbab3' });
+    a.name = 'Игрок 1';
+    b.name = 'Игрок 2';
     a.position.set(-TABLE.L / 2 - 0.62, 0, 0);
     a.rotation.y = Math.PI / 2;
     b.position.set(TABLE.L / 2 + 0.62, 0, 0);
@@ -54,99 +55,106 @@ export class PingPong {
     this.players = [a, b];
     for (const p of this.players) {
       this.group.add(p);
-      const paddle = this.makePaddle();
-      p.bone('handR').add(paddle);
-      this.paddles.push(paddle);
+      p.bone('handR').add(this.makePaddle());
     }
-    this.ball = new THREE.Mesh(new THREE.SphereGeometry(R_BALL * 1.6, 16, 12), emissiveMat(PAL.warm, 3.2));
-    addToWorld(world, this.group);
-    addToWorld(world, this.ball); // мяч живёт в координатах мира: его двигает цех физики
+    this.ball = new THREE.Mesh(new THREE.SphereGeometry(R_BALL, 20, 14), std('#f4f1ea', 0.35));
+    this.ball.castShadow = true;
+    this.ball.name = 'Мяч';
+    parent.add(this.group);
+    parent.add(this.ball); // мяч живёт в координатах мира: его двигает цех физики
     this.buildPhysics();
     for (const p of this.players) this.pose(p, 0, null, 0);
+    this.entities.push(
+      { name: 'Стол для пинг-понга', type: 'предмет', obj: this.group, info: () => [['размер', '2,74 × 1,525 м'], ['высота', '76 см'], ['сетка', '15,25 см']] },
+      { name: 'Игрок 1', type: 'манекен', obj: a, info: () => [['рост', '1,78 м']] },
+      { name: 'Игрок 2', type: 'манекен', obj: b, info: () => [['рост', '1,84 м']] },
+      {
+        name: 'Мяч',
+        type: 'тело физики',
+        obj: this.ball,
+        info: () => [
+          ['масса', '2,7 г'],
+          ['скорость', `${this.stats.speed.toFixed(1).replace('.', ',')} м/с`],
+          ['высота', `${this.stats.height.toFixed(2).replace('.', ',')} м`],
+          ['отскоков', String(this.stats.bounces)],
+        ],
+      },
+    );
   }
 
   private buildTable() {
     const { L, W, H, T } = TABLE;
-    const cold = PAL.cold;
-    const top = new THREE.BoxGeometry(L, T, W);
-    top.translate(0, H - T / 2, 0);
-    const shell = shellMat(cold, { base: 0.04, rim: 0.28 });
-    this.group.add(new THREE.Mesh(top, shell));
-    this.group.add(edgesOf(top, lineMat(cold, 1.8, 1, 1.65)));
-    this.buildDimensions();
-    // разметка стола: центральная линия и белые края
-    const y = H + 0.002;
-    const mark = segments([-L / 2, y, 0, L / 2, y, 0, -L / 2 + 0.02, y, -W / 2 + 0.02, L / 2 - 0.02, y, -W / 2 + 0.02, -L / 2 + 0.02, y, W / 2 - 0.02, L / 2 - 0.02, y, W / 2 - 0.02], lineMat(cold, 1.2, 0.8, 1.2));
-    this.group.add(mark);
-    const surf = new THREE.Mesh(new THREE.PlaneGeometry(L, W).rotateX(-Math.PI / 2), flatMat(cold, 0.045));
-    surf.position.y = y;
-    this.group.add(surf);
-    // ножки
-    const legPos: number[] = [];
+    const top = new THREE.Mesh(new THREE.BoxGeometry(L, T, W), std('#1f4f86', 0.45));
+    top.position.y = H - T / 2;
+    top.castShadow = top.receiveShadow = true;
+    this.group.add(top);
+    // белые линии: края 2 см и средняя линия 3 мм
+    const white = std('#f2f2ee', 0.5);
+    const y = H + 0.0006;
+    const strip = (w: number, d: number, x: number, z: number) => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), white);
+      m.position.set(x, y, z);
+      m.receiveShadow = true;
+      this.group.add(m);
+    };
+    strip(L, 0.02, 0, W / 2 - 0.01);
+    strip(L, 0.02, 0, -W / 2 + 0.01);
+    strip(0.02, W, L / 2 - 0.01, 0);
+    strip(0.02, W, -L / 2 + 0.01, 0);
+    strip(L, 0.003, 0, 0);
+    // ножки и рама
+    const metal = std('#2d3036', 0.5, 0.6);
     for (const sx of [-1, 1])
       for (const sz of [-1, 1]) {
-        const x = sx * (L / 2 - 0.25),
-          z = sz * (W / 2 - 0.12);
-        legPos.push(x, 0, z, x, H - T, z);
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.05, H - T, 0.05), metal);
+        leg.position.set(sx * (L / 2 - 0.25), (H - T) / 2, sz * (W / 2 - 0.12));
+        leg.castShadow = true;
+        this.group.add(leg);
       }
-    legPos.push(-L / 2 + 0.25, 0.12, -W / 2 + 0.12, -L / 2 + 0.25, 0.12, W / 2 - 0.12, L / 2 - 0.25, 0.12, -W / 2 + 0.12, L / 2 - 0.25, 0.12, W / 2 - 0.12);
-    this.group.add(segments(legPos, lineMat(cold, 1.6, 0.9, 1.3)));
-    // сетка
-    const netH = TABLE.net;
-    const netPos: number[] = [];
-    const n = 14;
-    for (let i = 0; i <= n; i++) {
-      const z = -W / 2 - 0.15 + ((W + 0.3) * i) / n;
-      netPos.push(0, H, z, 0, H + netH, z);
+    // сетка: полупрозрачная ткань в клетку и белая лента сверху
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 32;
+    const g = c.getContext('2d')!;
+    g.strokeStyle = 'rgba(20,20,20,0.9)';
+    g.lineWidth = 1;
+    for (let x = 0; x < 256; x += 6) {
+      g.beginPath();
+      g.moveTo(x, 0);
+      g.lineTo(x, 32);
+      g.stroke();
     }
-    netPos.push(0, H + netH, -W / 2 - 0.15, 0, H + netH, W / 2 + 0.15);
-    netPos.push(0, H + netH * 0.5, -W / 2 - 0.15, 0, H + netH * 0.5, W / 2 + 0.15);
-    this.group.add(segments(netPos, lineMat(PAL.cold, 1.1, 0.85, 1.4)));
-  }
-
-  /** Размерные линии чертежа: настоящие размеры стола по правилам настольного тенниса. */
-  private buildDimensions() {
-    const { L, W, H } = TABLE;
-    const m = lineMat(PAL.coldDim, 1.1, 0.9, 1.25);
-    const y = H + 0.004;
-    const zL = W / 2 + 0.32; // линия длины — перед столом
-    const xW = L / 2 + 0.32; // линия ширины — сбоку
-    const t = 0.06;
-    const pos: number[] = [
-      -L / 2, y, zL, L / 2, y, zL,
-      -L / 2, y, zL - t, -L / 2, y, zL + t, L / 2, y, zL - t, L / 2, y, zL + t,
-      -L / 2, y, W / 2 + 0.02, -L / 2, y, zL + t, L / 2, y, W / 2 + 0.02, L / 2, y, zL + t,
-      xW, y, -W / 2, xW, y, W / 2,
-      xW - t, y, -W / 2, xW + t, y, -W / 2, xW - t, y, W / 2, xW + t, y, W / 2,
-      L / 2 + 0.02, y, -W / 2, xW + t, y, -W / 2, L / 2 + 0.02, y, W / 2, xW + t, y, W / 2,
-    ];
-    // высота сетки — у стойки сетки
-    const zn = -W / 2 - 0.42;
-    pos.push(0, H, zn, 0, H + TABLE.net, zn, -t, H, zn, t, H, zn, -t, H + TABLE.net, zn, t, H + TABLE.net, zn);
-    this.group.add(segments(pos, m));
-    const lbl = (text: string, x: number, yy: number, z: number) => {
-      const l = new TextLabel(text, { size: 0.085, color: PAL.hint, weight: 700, billboard: true });
-      l.position.set(x, yy, z);
-      this.group.add(l);
-    };
-    lbl('2,74 м', 0, y + 0.08, zL);
-    lbl('1,525 м', xW + 0.05, y + 0.08, 0);
-    lbl('15,25 см', 0, H + TABLE.net + 0.09, zn);
+    for (let yy = 0; yy < 32; yy += 6) {
+      g.beginPath();
+      g.moveTo(0, yy);
+      g.lineTo(256, yy);
+      g.stroke();
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const net = new THREE.Mesh(new THREE.PlaneGeometry(W + 0.3, TABLE.net), new THREE.MeshStandardMaterial({ map: tex, transparent: true, side: THREE.DoubleSide, roughness: 0.9, alphaTest: 0.05 }));
+    net.rotation.y = Math.PI / 2;
+    net.position.set(0, H + TABLE.net / 2, 0);
+    this.group.add(net);
+    const band = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.012, W + 0.3), white);
+    band.position.set(0, H + TABLE.net, 0);
+    this.group.add(band);
+    for (const sz of [-1, 1]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, TABLE.net + 0.02, 8), metal);
+      post.position.set(0, H + TABLE.net / 2, sz * (W / 2 + 0.15));
+      this.group.add(post);
+    }
   }
 
   private makePaddle(): THREE.Object3D {
     const g = new THREE.Group();
-    const blade = new THREE.CylinderGeometry(0.075, 0.075, 0.012, 20);
-    blade.rotateZ(Math.PI / 2);
-    blade.scale(1, 1.08, 1);
-    const sh = shellMat(PAL.cold, { base: 0.06, rim: 0.6 });
-    const m = new THREE.Mesh(blade, sh);
-    m.position.set(0, -0.2, 0);
-    g.add(m);
-    const e = edgesOf(blade, lineMat(PAL.cold, 1.4, 1, 1.7), 30);
-    e.position.copy(m.position);
-    g.add(e);
-    const handle = segments([0, -0.02, 0, 0, -0.12, 0], lineMat(PAL.cold, 2.4, 1, 1.5));
+    const blade = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.01, 28).rotateZ(Math.PI / 2), std('#b3262c', 0.6));
+    blade.scale.set(1, 1.08, 1);
+    blade.position.set(0, -0.2, 0);
+    blade.castShadow = true;
+    g.add(blade);
+    const handle = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.1, 0.02), std('#a4793f', 0.7));
+    handle.position.set(0, -0.08, 0);
     g.add(handle);
     return g;
   }
@@ -155,9 +163,6 @@ export class PingPong {
     const w = this.phys.world;
     const c = this.center;
     const { L, W, H, T } = TABLE;
-    // пол мира
-    w.createCollider(RAPIER.ColliderDesc.cuboid(30, 0.05, 20).setTranslation(c.x, -0.05, c.z).setRestitution(0.6).setFriction(0.5));
-    // стол
     w.createCollider(
       RAPIER.ColliderDesc.cuboid(L / 2, T / 2, W / 2)
         .setTranslation(c.x, H - T / 2, c.z)
@@ -176,7 +181,7 @@ export class PingPong {
         .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Average),
       body,
     );
-    this.ballBody = this.phys.track('мяч', body, this.ball);
+    this.ballBody = this.phys.track('Мяч', body, this.ball);
     this.phys.onContact = () => {
       const p = body.translation();
       if (p.y > H - 0.01 && p.y < H + 0.05 && Math.abs(p.x - c.x) < L / 2 + 0.01) {
@@ -193,12 +198,10 @@ export class PingPong {
     return new THREE.Vector3(p.x - this.center.x, p.y, p.z - this.center.z);
   }
 
-  /** Подача/удар игрока side: отправить мяч на чужую половину. */
+  /** Удар игрока side: отправить мяч на чужую половину. */
   private hit(side: number, from: THREE.Vector3) {
     const dirX = side === 0 ? 1 : -1;
-    const tx = dirX * this.rng.range(0.45, 1.15);
-    const tz = this.rng.range(-0.58, 0.58);
-    const target = new THREE.Vector3(tx, TABLE.H + R_BALL, tz);
+    const target = new THREE.Vector3(dirX * this.rng.range(0.45, 1.15), TABLE.H + R_BALL, this.rng.range(-0.58, 0.58));
     let T = this.rng.range(0.5, 0.68);
     let v = new THREE.Vector3();
     for (let i = 0; i < 12; i++) {
@@ -220,7 +223,7 @@ export class PingPong {
     this.stats.rally++;
   }
 
-  /** Подача заново (после «постройки» цеха физики на камеру). */
+  /** Подача заново (после «постройки» цеха физики). */
   serveNow() {
     this.ballBody.body.wakeUp();
     this.missTimer = -1;
@@ -233,7 +236,7 @@ export class PingPong {
     this.hit(side, new THREE.Vector3(x, TABLE.H + 0.24, this.rng.range(-0.3, 0.3)));
   }
 
-  /** Контроль розыгрыша — каждый подшаг физики. */
+  /** Розыгрыш — каждый подшаг физики. */
   private control(dt: number) {
     this.simT += dt;
     const p = this.local();
@@ -252,21 +255,17 @@ export class PingPong {
       if (this.bouncedOn === receiver && p.y > TABLE.H + 0.05) this.hit(receiver, p);
       else this.missTimer = 0.8;
     }
-    if (p.y < 0.3 || Math.abs(p.x) > 4) {
-      if (this.missTimer < 0) this.missTimer = 0.8;
-    }
+    if ((p.y < 0.3 || Math.abs(p.x) > 4) && this.missTimer < 0) this.missTimer = 0.8;
   }
 
-  /** Анимация манекенов: каждый кадр показа (по интерполированному положению мяча). */
+  /** Анимация манекенов — каждый кадр показа (по сглаженному положению мяча). */
   animate(vt: number, dt: number, simNow: number) {
-    const ball = this.ball.position.clone(); // уже интерполирован цехом физики (координаты мира)
-    ball.sub(this.center);
-    this.stats.trail.push({ t: vt, h: ball.y, x: ball.x });
+    const ball = this.ball.position.clone().sub(this.center);
+    this.stats.trail.push({ t: vt, h: ball.y });
     while (this.stats.trail.length > 0 && vt - this.stats.trail[0].t > 2.2) this.stats.trail.shift();
     this.players.forEach((pl, i) => {
       const dirToMe = i === 0 ? -1 : 1;
       const incoming = this.lastHitter !== i;
-      // тело смещается вбок за мячом (пружина без перелёта)
       const wantZ = incoming ? THREE.MathUtils.clamp(ball.z * 0.8, -0.55, 0.55) : 0;
       const k = 38,
         c = 2 * Math.sqrt(k);
@@ -280,44 +279,34 @@ export class PingPong {
     });
   }
 
-  /** Поза игрока: стойка, ракетка тянется к мячу, после удара — проводка. */
+  /** Поза: стойка с согнутыми коленями, ракетка тянется к мячу, после удара — проводка. */
   private pose(pl: Mannequin, approach: number, ball: THREE.Vector3 | null, sinceSwing: number) {
     pl.restPose();
-    const dir = pl.rotation.y > 0 ? 1 : -1; // куда смотрит (по x)
-    // правая сторона игрока: у смотрящего в +x это +z, у смотрящего в −x это −z
-    const R = dir;
-    pl.position.y = -0.04;
+    const dir = pl.rotation.y > 0 ? 1 : -1;
+    const R = dir; // правая сторона игрока по z
+    pl.position.y = -0.1;
     pl.bone('spine').rotation.x = 0.18;
     pl.bone('chest').rotation.x = 0.12;
     pl.bone('neck').rotation.x = -0.25;
     pl.updateWorldMatrix(true, true);
-    // локальные координаты стола → координаты сцены
-    const toWorld = (lx: number, ly: number, lz: number) => new THREE.Vector3(lx, ly, lz).add(this.center).add(this.world.position);
+    const parentM = this.group.matrixWorld;
+    const toWorld = (lx: number, ly: number, lz: number) => new THREE.Vector3(lx, ly, lz).applyMatrix4(parentM);
     const px = pl.position.x,
       pz = pl.position.z;
-    // ноги: полуприсед, стопы на ширине плеч
     for (const s of ['L', 'R'] as const) {
       const side = s === 'R' ? R : -R;
-      const foot = toWorld(px - dir * 0.02, 0.06, pz + side * 0.21);
-      const knee = toWorld(px + dir * 0.6, 0.5, pz + side * 0.26);
-      pl.reach(s, 'leg', foot, knee);
+      pl.reach(s, 'leg', toWorld(px - dir * 0.02, 0.06, pz + side * 0.21), toWorld(px + dir * 0.6, 0.5, pz + side * 0.26));
     }
-    // левая рука — для равновесия
     pl.reach('L', 'arm', toWorld(px + dir * 0.28, 1.0, pz - R * 0.32), toWorld(px - dir * 0.3, 1.0, pz - R * 0.6));
-    // правая с ракеткой: готовность справа-спереди, при подлёте мяча тянется к точке удара
-    const ready = new THREE.Vector3(px + dir * 0.42, 1.02, pz + R * 0.3);
-    const target = ready.clone();
+    const target = new THREE.Vector3(px + dir * 0.42, 1.02, pz + R * 0.3);
     if (ball && approach > 0) {
       const reachTo = new THREE.Vector3(-dir * (TABLE.L / 2 + 0.22), THREE.MathUtils.clamp(ball.y, 0.85, 1.35), THREE.MathUtils.clamp(ball.z, pz - 0.75, pz + 0.75));
       target.lerp(reachTo, approach);
     }
-    // проводка после удара: рука уходит вперёд-вверх и возвращается
     if (sinceSwing >= 0 && sinceSwing < 0.5) {
       const k = Math.sin((sinceSwing / 0.5) * Math.PI);
       target.add(new THREE.Vector3(dir * 0.25 * k, 0.28 * k, -R * 0.18 * k));
     }
-    const hand = toWorld(target.x, target.y, target.z);
-    const elbowPole = toWorld(px - dir * 0.1, 0.7, pz + R * 0.7);
-    pl.reach('R', 'arm', hand, elbowPole);
+    pl.reach('R', 'arm', toWorld(target.x, target.y, target.z), toWorld(px - dir * 0.1, 0.7, pz + R * 0.7));
   }
 }

@@ -1,4 +1,4 @@
-// Всё, что меняется «в одном месте»: имя движка, палитра, такт, список цехов и этапов.
+// Всё, что меняется «в одном месте»: имя движка, цвета интерфейса, такт, список цехов и этапов.
 
 /** Имя движка. Задаётся здесь и меняется везде сразу (интерфейс, заголовок, записи). */
 export const ENGINE_NAME = 'ЧЕРТЁЖ';
@@ -10,21 +10,32 @@ export const TICK = 1 / TICK_HZ;
 export const FRAME_BUDGET_MS = 1000 / TICK_HZ;
 
 /**
- * Палитра чертежа. Один холодный цвет — мир и провода. Один тёплый — активный импульс и
- * выполняемый кубик. Красный — только ошибка и пустой цех. Серый — то, чего ещё нет.
+ * Цвета инструментов редактора — спокойная тёмно-серая тема, как у рабочих движков.
+ * Акцент выполнения (что сейчас работает) — оранжевый; выделение — синий; ошибка — красный.
  */
-export const PAL = {
-  bg: '#03060c', // почти чёрный с синевой
-  bg2: '#071426', // низ градиента
-  gridMinor: '#0b2238',
-  gridMajor: '#123a5c',
-  cold: '#5ee1ff', // основной холодный: контуры мира, провода, цеха
-  coldDim: '#2b7fa6', // приглушённый холодный: второстепенные линии
-  warm: '#ffb23e', // тёплый акцент: импульс, выполняемый кубик
-  red: '#ff4458', // ошибка, пустой цех
-  grey: '#4a5868', // не построено
-  paper: '#e6f6ff', // основной текст
-  hint: '#7d97ad', // подписи второго плана
+export const UI = {
+  bg: '#16181c',
+  panel: '#1e2126',
+  panel2: '#252930',
+  line: '#30353d',
+  text: '#d6d9de',
+  dim: '#8a919b',
+  faint: '#5b626c',
+  exec: '#f0a43a', // выполняется сейчас (импульс, блок скрипта)
+  select: '#4c9bff', // выделение
+  ok: '#5cc98a', // готово, загружено
+  err: '#e5534b', // ошибка, нет цеха
+  node: '#2b3038', // фон узла в окне «Системы»
+} as const;
+
+/** Цвета цехов на профайлере и в окне «Системы» — различимые, но не кричащие. */
+export const PHASE_COLORS = {
+  scripts: '#e0a64a',
+  loader: '#b98ce0',
+  physics: '#4fb3d9',
+  anim: '#6fcf8e',
+  sound: '#d9739a',
+  render: '#8fa3c7',
 } as const;
 
 export type WorkshopId =
@@ -43,18 +54,18 @@ export type WorkshopId =
 
 /** Цех и этап, на котором он появляется (= глава видео). */
 export const WORKSHOPS: Record<WorkshopId, { title: string; stage: number; sub?: string }> = {
-  exec: { title: 'ИСПОЛНИТЕЛЬ', stage: 0, sub: '30 тактов в секунду' },
-  render: { title: 'КАДР', stage: 0, sub: 'рисует мир' },
-  physics: { title: 'ФИЗИКА', stage: 1, sub: 'тела и столкновения' },
-  script: { title: 'СКРИПТ', stage: 2, sub: 'приказы из кубиков' },
-  hash: { title: 'ИМЕНА → ЧИСЛА', stage: 2, sub: 'формула Дженкинса' },
-  tables: { title: 'ТАБЛИЦЫ', stage: 2, sub: 'данные' },
-  loader: { title: 'ЗАГРУЗЧИК', stage: 2, sub: 'достаёт с диска' },
-  disk: { title: 'ДИСК', stage: 2, sub: 'файлы' },
-  memory: { title: 'ПАМЯТЬ', stage: 2, sub: 'процессор · видеокарта' },
-  anim: { title: 'АНИМАЦИЯ', stage: 3, sub: 'позы, кости, записи' },
-  sound: { title: 'ЗВУК', stage: 4, sub: 'звуковой цех' },
-  bodies: { title: 'ТЕЛА', stage: 7, sub: 'мышцы и подгонка' },
+  exec: { title: 'Исполнитель', stage: 0, sub: '30 тактов в секунду' },
+  render: { title: 'Кадр', stage: 0, sub: 'рисует мир' },
+  physics: { title: 'Физика', stage: 1, sub: 'тела и столкновения' },
+  script: { title: 'Скрипты', stage: 2, sub: 'приказы из кубиков' },
+  hash: { title: 'Имена → числа', stage: 2, sub: 'формула Дженкинса' },
+  tables: { title: 'Таблицы', stage: 2, sub: 'данные игры' },
+  loader: { title: 'Загрузчик', stage: 2, sub: 'достаёт с диска' },
+  disk: { title: 'Диск', stage: 2, sub: 'файлы игры' },
+  memory: { title: 'Память', stage: 2, sub: 'процессор · видеокарта' },
+  anim: { title: 'Анимация', stage: 3, sub: 'позы, кости, записи' },
+  sound: { title: 'Звук', stage: 4, sub: 'звуковой цех' },
+  bodies: { title: 'Тела', stage: 7, sub: 'мышцы и подгонка' },
 };
 
 export const STAGES: { n: number; tag: string; title: string }[] = [
@@ -70,7 +81,7 @@ export const STAGES: { n: number; tag: string; title: string }[] = [
 ];
 
 /** Сколько этапов построено в этой версии кода. Выше — переключатель не пускает. */
-export const MAX_BUILT_STAGE = 1;
+export const MAX_BUILT_STAGE = 2;
 
+export const FONT_UI = '"Inter", system-ui, sans-serif';
 export const FONT_MONO = '"JetBrains Mono", ui-monospace, monospace';
-export const FONT_HEAD = '"Unbounded", "JetBrains Mono", sans-serif';

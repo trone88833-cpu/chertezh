@@ -5,9 +5,11 @@
 
 import type { Phase } from './engine';
 
+const sum = (r: Record<Phase, number>) => Object.values(r).reduce((a, b) => a + b, 0);
+
 export type TickRecord = { n: number; ms: Record<Phase, number>; total: number };
 
-const zero = (): Record<Phase, number> => ({ scripts: 0, physics: 0, anim: 0, sound: 0, render: 0 });
+const zero = (): Record<Phase, number> => ({ scripts: 0, loader: 0, physics: 0, anim: 0, sound: 0, render: 0 });
 
 export class FrameStats {
   private cur = zero();
@@ -34,7 +36,7 @@ export class FrameStats {
   }
   endTick() {
     this.cur.render += this.lastRenderMs;
-    const total = this.cur.scripts + this.cur.physics + this.cur.anim + this.cur.sound + this.cur.render;
+    const total = sum(this.cur);
     this.history.push({ n: this.curN, ms: { ...this.cur }, total });
     if (this.history.length > this.maxHistory) this.history.shift();
   }
@@ -45,7 +47,7 @@ export class FrameStats {
     const ms = zero();
     if (!h.length) return { n: 0, ms, total: 0 };
     for (const r of h) for (const p of Object.keys(ms) as Phase[]) ms[p] += r.ms[p] / h.length;
-    const total = ms.scripts + ms.physics + ms.anim + ms.sound + ms.render;
+    const total = sum(ms);
     return { n: h[h.length - 1].n, ms, total };
   }
 

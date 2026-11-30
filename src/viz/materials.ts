@@ -1,127 +1,171 @@
-// Материалы чертежа/голограммы: светящиеся контуры (толстые линии, ровные в 4K),
-// полупрозрачные грани со свечением по касательной (френель), сетка-подложка.
+// Материалы мира — обычные физически корректные (PBR): краска, пластик, металл, стекло, резина,
+// бетон, асфальт, трава. Текстуры рисуются кодом на холсте — свои, без чужих файлов.
 import * as THREE from 'three';
-import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
-import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
-import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
-import { Line2 } from 'three/examples/jsm/lines/Line2.js';
-import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js';
+import { CSS2DObject } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
+import { Rng } from '../core/rng';
 
-/** Все толстые линии должны знать размер холста — обновляем разом при ресайзе. */
-const lineMats = new Set<LineMaterial>();
-let lineRes = new THREE.Vector2(1920, 1080);
-let lineScale = 1;
-
-export function setLineResolution(w: number, h: number, pixelRatio: number) {
-  lineRes = new THREE.Vector2(w * pixelRatio, h * pixelRatio);
-  lineScale = pixelRatio;
-  for (const m of lineMats) {
-    m.resolution.copy(lineRes);
-    m.linewidth = (m.userData.basePx ?? 1) * lineScale;
-  }
+export function std(color: THREE.ColorRepresentation, roughness = 0.7, metalness = 0, extra: THREE.MeshStandardMaterialParameters = {}) {
+  return new THREE.MeshStandardMaterial({ color, roughness, metalness, ...extra });
 }
 
-export function glow(hex: string, k = 1): THREE.Color {
-  return new THREE.Color(hex).multiplyScalar(k);
+/** Автомобильная краска: основной слой + лак сверху. */
+export function paint(color: THREE.ColorRepresentation) {
+  return new THREE.MeshPhysicalMaterial({ color, roughness: 0.42, metalness: 0.35, clearcoat: 1, clearcoatRoughness: 0.08 });
 }
 
-export function lineMat(hex: string, px = 1.6, opacity = 1, k = 1.4): LineMaterial {
-  const m = new LineMaterial({
-    color: glow(hex, k).getHex(),
-    linewidth: px * lineScale,
-    transparent: true,
-    opacity,
-    depthWrite: false,
-    worldUnits: false,
-    alphaToCoverage: false,
-  });
-  // LineMaterial по умолчанию в sRGB-цвете без усиления — светимость даём через toneMapped=false
-  m.toneMapped = false;
-  m.userData.basePx = px;
-  m.resolution.copy(lineRes);
-  lineMats.add(m);
+export function glass(tint: THREE.ColorRepresentation = '#1d2a33', opacity = 0.55) {
+  return new THREE.MeshPhysicalMaterial({ color: tint, roughness: 0.05, metalness: 0, transparent: true, opacity, envMapIntensity: 1.4, side: THREE.DoubleSide });
+}
+
+export const rubber = () => std('#1b1c1e', 0.9, 0);
+export const chrome = () => std('#c9ced4', 0.18, 1);
+export const plastic = (c: THREE.ColorRepresentation = '#c7cbd1') => std(c, 0.5, 0);
+
+/** Тонкие линии отладки (тела физики, кости, путь) — видны только в отладочном слое. */
+export function debugLines(color: THREE.ColorRepresentation, opacity = 1) {
+  const m = new THREE.LineBasicMaterial({ color, transparent: opacity < 1, opacity, depthTest: false });
   return m;
 }
 
-/** Контур геометрии (рёбра с порогом угла) толстыми линиями. */
-export function edgesOf(geo: THREE.BufferGeometry, mat: LineMaterial, thresholdDeg = 25): LineSegments2 {
-  const eg = new THREE.EdgesGeometry(geo, thresholdDeg);
-  const g = new LineSegmentsGeometry().setPositions(eg.attributes.position.array as Float32Array);
-  eg.dispose();
-  const l = new LineSegments2(g, mat);
-  l.computeLineDistances();
-  return l;
+// ───────── текстуры, нарисованные кодом ─────────
+
+function canvasTex(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void, repeat = 1, srgb = true) {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  draw(c.getContext('2d')!);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(repeat, repeat);
+  t.anisotropy = 8;
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  return t;
 }
 
-/** Набор отрезков [x1,y1,z1,x2,y2,z2,...] толстыми линиями. */
-export function segments(pos: number[], mat: LineMaterial): LineSegments2 {
-  const g = new LineSegmentsGeometry().setPositions(pos);
-  return new LineSegments2(g, mat);
-}
-
-/** Ломаная по точкам. */
-export function polyline(points: THREE.Vector3[], mat: LineMaterial): Line2 {
-  const g = new LineGeometry();
-  const arr: number[] = [];
-  for (const p of points) arr.push(p.x, p.y, p.z);
-  g.setPositions(arr);
-  const l = new Line2(g, mat);
-  l.computeLineDistances();
-  return l;
-}
-
-/**
- * Полупрозрачная грань со свечением по касательной: в лоб почти прозрачна, по краю светится —
- * так объём читается как голограмма, а не как серый пластик.
- */
-export function shellMat(hex: string, opts: { base?: number; rim?: number; opacity?: number; side?: THREE.Side } = {}) {
-  const { base = 0.05, rim = 0.55, opacity = 1, side = THREE.FrontSide } = opts;
-  const m = new THREE.ShaderMaterial({
-    uniforms: {
-      uColor: { value: new THREE.Color(hex) },
-      uBase: { value: base },
-      uRim: { value: rim },
-      uOpacity: { value: opacity },
+/** Пол «пустого уровня»: светло-серый бетон с сеткой через 1 м и толстыми линиями через 5 м — как в черновых уровнях. */
+export function prototypeFloor(size: number) {
+  const t = canvasTex(
+    1024,
+    1024,
+    (g) => {
+      g.fillStyle = '#827f7a';
+      g.fillRect(0, 0, 1024, 1024);
+      const r = new Rng('floor');
+      for (let i = 0; i < 9000; i++) {
+        const v = 130 + r.next() * 30;
+        g.fillStyle = `rgba(${v},${v + 3},${v + 6},0.25)`;
+        g.fillRect(r.next() * 1024, r.next() * 1024, 2, 2);
+      }
+      // 5 × 5 метров на одну плитку текстуры
+      g.strokeStyle = 'rgba(40,44,50,0.35)';
+      g.lineWidth = 2;
+      for (let i = 0; i <= 5; i++) {
+        const p = (i / 5) * 1024;
+        g.beginPath();
+        g.moveTo(p, 0);
+        g.lineTo(p, 1024);
+        g.moveTo(0, p);
+        g.lineTo(1024, p);
+        g.stroke();
+      }
+      g.strokeStyle = 'rgba(30,34,40,0.6)';
+      g.lineWidth = 6;
+      g.strokeRect(0, 0, 1024, 1024);
     },
-    vertexShader: /* glsl */ `
-      varying vec3 vN; varying vec3 vV;
-      void main(){
-        vec4 mv = modelViewMatrix * vec4(position,1.0);
-        vN = normalize(normalMatrix * normal);
-        vV = normalize(-mv.xyz);
-        gl_Position = projectionMatrix * mv;
-      }`,
-    fragmentShader: /* glsl */ `
-      uniform vec3 uColor; uniform float uBase; uniform float uRim; uniform float uOpacity;
-      varying vec3 vN; varying vec3 vV;
-      void main(){
-        float f = pow(1.0 - clamp(abs(dot(normalize(vN), normalize(vV))), 0.0, 1.0), 2.2);
-        float a = (uBase + f * uRim) * uOpacity;
-        gl_FragColor = vec4(uColor * (0.6 + 1.4 * f), a);
-      }`,
-    transparent: true,
-    depthWrite: false,
-    side,
-    blending: THREE.NormalBlending,
+    size / 5,
+  );
+  return std('#ffffff', 0.85, 0, { map: t });
+}
+
+export function asphalt(repeat: number) {
+  const t = canvasTex(
+    512,
+    512,
+    (g) => {
+      g.fillStyle = '#3b3d40';
+      g.fillRect(0, 0, 512, 512);
+      const r = new Rng('asphalt');
+      for (let i = 0; i < 26000; i++) {
+        const v = 40 + r.next() * 50;
+        g.fillStyle = `rgba(${v},${v},${v + 2},0.5)`;
+        g.fillRect(r.next() * 512, r.next() * 512, 1.5, 1.5);
+      }
+    },
+    repeat,
+  );
+  return std('#ffffff', 0.92, 0, { map: t });
+}
+
+export function grass(repeat: number) {
+  const t = canvasTex(
+    512,
+    512,
+    (g) => {
+      g.fillStyle = '#4f6a37';
+      g.fillRect(0, 0, 512, 512);
+      const r = new Rng('grass');
+      for (let i = 0; i < 30000; i++) {
+        const gr = 80 + r.next() * 60;
+        g.fillStyle = `rgba(${50 + r.next() * 30},${gr},${35 + r.next() * 20},0.45)`;
+        g.fillRect(r.next() * 512, r.next() * 512, 1.5, 3);
+      }
+    },
+    repeat,
+  );
+  return std('#ffffff', 0.95, 0, { map: t });
+}
+
+export function concrete(repeat: number, base = '#a9a8a3') {
+  const t = canvasTex(
+    256,
+    256,
+    (g) => {
+      g.fillStyle = base;
+      g.fillRect(0, 0, 256, 256);
+      const r = new Rng('concrete' + base);
+      for (let i = 0; i < 6000; i++) {
+        const v = 140 + r.next() * 60;
+        g.fillStyle = `rgba(${v},${v},${v - 4},0.25)`;
+        g.fillRect(r.next() * 256, r.next() * 256, 2, 2);
+      }
+    },
+    repeat,
+  );
+  return std('#ffffff', 0.9, 0, { map: t });
+}
+
+/** Фасад с окнами: этажи по 3 м, окна по 2,4 м. Рисуем на ширину стены в метрах. */
+export function facade(wM: number, hM: number, base = '#c9c3b8', win = '#35414d') {
+  const pxPerM = 32;
+  const t = canvasTex(Math.ceil(wM * pxPerM), Math.ceil(hM * pxPerM), (g) => {
+    const W = wM * pxPerM,
+      H = hM * pxPerM;
+    g.fillStyle = base;
+    g.fillRect(0, 0, W, H);
+    const floors = Math.floor(hM / 3);
+    const cols = Math.floor(wM / 2.4);
+    for (let f = 0; f < floors; f++)
+      for (let c = 0; c < cols; c++) {
+        const x = (c * 2.4 + 0.5) * pxPerM,
+          y = H - (f * 3 + 2.6) * pxPerM;
+        g.fillStyle = win;
+        g.fillRect(x, y, 1.4 * pxPerM, 1.6 * pxPerM);
+        g.fillStyle = 'rgba(255,255,255,0.12)';
+        g.fillRect(x, y, 1.4 * pxPerM, 0.25 * pxPerM);
+      }
   });
-  m.toneMapped = false;
-  return m;
+  t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+  t.repeat.set(1, 1);
+  return std('#ffffff', 0.85, 0, { map: t });
 }
 
-export function setShellColor(m: THREE.ShaderMaterial, hex: string | THREE.Color) {
-  (m.uniforms.uColor.value as THREE.Color).set(hex as THREE.ColorRepresentation);
-}
+// ───────── подписи как в редакторе ─────────
 
-/** Плоская заливка для «стекла» и плит: ровная, без френеля. */
-export function flatMat(hex: string, opacity = 0.08) {
-  const m = new THREE.MeshBasicMaterial({ color: hex, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide });
-  m.toneMapped = false;
-  return m;
-}
-
-/** Светящаяся точка/бусина (импульс) — свечение даёт bloom. */
-export function emissiveMat(hex: string, k = 3) {
-  const m = new THREE.MeshBasicMaterial({ color: glow(hex, k) });
-  m.toneMapped = false;
-  return m;
+export function nameTag(text: string, cls = 'tag') {
+  const d = document.createElement('div');
+  d.className = cls;
+  d.textContent = text;
+  const o = new CSS2DObject(d);
+  o.center.set(0.5, 1);
+  return o;
 }

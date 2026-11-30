@@ -7,17 +7,14 @@ import { clamp01, easeInOutCubic, smoother } from '../viz/anim';
 export type CamPoint = { pos: [number, number, number]; look: [number, number, number]; fov: number };
 
 export const CAM_POINTS: Record<string, CamPoint & { title: string }> = {
-  wide: { title: 'Общий план: мир и цеха', pos: [0, 36, 70], look: [0, -2, -2], fov: 42 },
-  board: { title: 'Плата цехов сверху', pos: [0, 48, 46], look: [0, 0, 12], fov: 40 },
-  exec: { title: 'Исполнитель крупно', pos: [-16, 6.2, 31], look: [-16, 3.0, 18.5], fov: 38 },
-  execTop: { title: 'Кольцо тактов', pos: [-16, 14, 25], look: [-16, 4.8, 16], fov: 40 },
-  render: { title: 'Цех «Кадр»', pos: [0, 5.6, 14], look: [0, 2.9, 2], fov: 40 },
-  physics: { title: 'Цех «Физика»', pos: [-24, 5.6, 14], look: [-24, 2.9, 2], fov: 40 },
-  world: { title: 'Мир целиком', pos: [0, 30, 12], look: [0, 0, -22], fov: 42 },
-  table: { title: 'Стол для пинг-понга', pos: [-17, 3.1, -6.6], look: [-17, 1.05, -13], fov: 40 },
-  tableLow: { title: 'Стол низко, сбоку', pos: [-13.4, 1.5, -9.4], look: [-17.3, 1.15, -13.2], fov: 38 },
-  tableTop: { title: 'Стол сверху', pos: [-17, 7.6, -9.4], look: [-17, 0.8, -13], fov: 40 },
-  tableBoard: { title: 'Стол и цех физики', pos: [-38, 8.5, 12], look: [-19.5, 1.2, -6.5], fov: 40 },
+  overview: { title: 'Уровень целиком', pos: [9, 6.5, 11], look: [0, 0.6, 0], fov: 45 },
+  table: { title: 'Стол для пинг-понга', pos: [0.6, 2.3, 5.4], look: [0, 0.95, 0], fov: 40 },
+  tableLow: { title: 'Стол низко, сбоку', pos: [3.4, 1.35, 3.6], look: [-0.3, 1.05, -0.2], fov: 38 },
+  tableTop: { title: 'Стол сверху', pos: [0, 6.6, 2.6], look: [0, 0.8, 0], fov: 40 },
+  tableFar: { title: 'Стол издалека', pos: [10, 4.5, 12], look: [0, 0.9, 0], fov: 32 },
+  street: { title: 'Квартал: дом, дорога, салон', pos: [-2, 13, 26], look: [0, 1.5, -4], fov: 50 },
+  house: { title: 'У дома', pos: [-6, 4, 12], look: [-14, 1, 2], fov: 45 },
+  showroom: { title: 'Витрина салона', pos: [20, 3.2, 6], look: [14, 1.8, -8], fov: 45 },
 };
 
 type Move = { from: CamPoint; to: CamPoint; t0: number; dur: number };
@@ -27,9 +24,9 @@ type Shake = { t0: number; amp: number; len: number };
 
 export class CameraRig {
   readonly cam: THREE.PerspectiveCamera;
-  pos = new THREE.Vector3(...CAM_POINTS.wide.pos);
-  look = new THREE.Vector3(...CAM_POINTS.wide.look);
-  fov = CAM_POINTS.wide.fov;
+  pos = new THREE.Vector3(...CAM_POINTS.overview.pos);
+  look = new THREE.Vector3(...CAM_POINTS.overview.look);
+  fov = CAM_POINTS.overview.fov;
   private move: Move | null = null;
   private orbit: Orbit | null = null;
   private follow: Follow | null = null;
@@ -67,6 +64,7 @@ export class CameraRig {
   }
 
   cut(p: CamPoint) {
+    if (this.free) this.setFree(false);
     this.move = this.orbit = this.follow = null;
     this.pos.set(...p.pos);
     this.look.set(...p.look);
@@ -75,16 +73,19 @@ export class CameraRig {
 
   goTo(p: CamPoint, dur: number) {
     if (dur <= 0) return this.cut(p);
+    if (this.free) this.setFree(false);
     this.orbit = this.follow = null;
     this.move = { from: this.current(), to: p, t0: this.t, dur };
   }
 
   orbitAround(center: THREE.Vector3, o: { radius: number; height: number; a0: number; a1: number; dur: number; fov?: number; lookY?: number }) {
+    if (this.free) this.setFree(false);
     this.move = this.follow = null;
     this.orbit = { center: center.clone(), radius: o.radius, height: o.height, a0: o.a0, a1: o.a1, t0: this.t, dur: o.dur, fov: o.fov ?? this.fov, lookY: o.lookY ?? center.y };
   }
 
   followTarget(get: () => THREE.Vector3 | null, offset: THREE.Vector3, fov = 40, lag = 0.12) {
+    if (this.free) this.setFree(false);
     this.move = this.orbit = null;
     this.follow = { get, offset, fov, lag };
   }
@@ -97,6 +98,8 @@ export class CameraRig {
     this.t += dt;
     if (this.free) {
       this.controls.update();
+      this.pos.copy(this.cam.position);
+      this.look.copy(this.controls.target);
       return;
     }
     if (this.move) {
