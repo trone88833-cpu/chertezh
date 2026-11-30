@@ -18,8 +18,6 @@ export class FrameStats {
   readonly maxHistory = 600;
   /** последнее время отрисовки кадра, мс */
   lastRenderMs = 0;
-  /** время кадра уже засчитано в такт: если в одном кадре два такта, кадр рисовали один раз */
-  renderTaken = false;
   /** реальный интервал между кадрами показа (для счётчика к/с) */
   private frameTimes: number[] = [];
 
@@ -37,16 +35,21 @@ export class FrameStats {
     this.cur[phase] += ms;
   }
   endTick() {
-    if (!this.renderTaken) {
-      this.cur.render += this.lastRenderMs;
-      this.renderTaken = true;
-    }
+    this.cur.render += this.lastRenderMs;
     const total = sum(this.cur);
     this.history.push({ n: this.curN, ms: { ...this.cur }, total });
     if (this.history.length > this.maxHistory) this.history.shift();
   }
 
   /** Среднее за последние k тактов (сглаживает дрожание цифр, остаётся настоящим замером). */
+  /** такт-середина за последние k тактов: одиночные провалы (загрузка, сборка шейдера) не решают за всю секунду */
+  median(k = 30): TickRecord {
+    const h = this.history.slice(-k);
+    if (!h.length) return { n: 0, ms: zero(), total: 0 };
+    const m = [...h].sort((a, b) => a.total - b.total)[Math.floor(h.length / 2)];
+    return { n: m.n, ms: { ...m.ms }, total: m.total };
+  }
+
   average(k = 15): TickRecord {
     const h = this.history.slice(-k);
     const ms = zero();

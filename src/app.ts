@@ -153,7 +153,7 @@ export class App implements GameWorld, MissionWorld {
         return this.crowd.add(n, this.anim.walkers);
       },
       sample: () => {
-        const a = this.engine.stats.average(30);
+        const a = this.engine.stats.median(30);
         return { n: this.crowd?.people.length ?? 0, total: a.total };
       },
       overflow: (n) => {
@@ -219,14 +219,15 @@ export class App implements GameWorld, MissionWorld {
     if (bad.length) this.errors.push('Формула имён → чисел не сходится: ' + bad.join('; '));
   }
 
-  async init() {
+  /** firstStage — с какого этапа начать (слой для зрителя начинает с города этапа 5) */
+  async init(firstStage?: number) {
     await Promise.all([document.fonts.ready, initPhysics(), this.bank.load()]);
     if (this.bank.error) this.errors.push('Звуки не загрузились: ' + this.bank.error);
     this.fillDisk();
     this.resize();
     new ResizeObserver(() => !this.recording && this.resize()).observe(this.shell.viewport);
     const q = new URLSearchParams(location.search);
-    const stage = Math.min(MAX_BUILT_STAGE, Math.max(0, Number(q.get('stage') ?? MAX_BUILT_STAGE) || 0));
+    const stage = firstStage ?? Math.min(MAX_BUILT_STAGE, Math.max(0, Number(q.get('stage') ?? MAX_BUILT_STAGE) || 0));
     const s = q.get('scene') ? sceneById(q.get('scene')!) : null;
     if (s && s.stage <= MAX_BUILT_STAGE) this.director.play(s);
     else this.load(stage, this.defaultLevel(stage), 'live');
@@ -469,10 +470,10 @@ export class App implements GameWorld, MissionWorld {
     this.console.add('Тела: два манекена из 14 кусков (кукла и с мышцами), одна запись «сесть и взять руль» на низком и высоком.', 'ok');
   }
 
-/** замер для окна «Предел»: среднее за секунду при нынешнем числе людей */
+  /** замер для окна «Предел»: такт-середина за секунду при нынешнем числе людей */
   limitSample() {
     if (!this.limitView) return;
-    const a = this.engine.stats.average(30);
+    const a = this.engine.stats.median(30);
     this.limitView.samples.push({ n: this.crowd?.people.length ?? 0, ms: { ...a.ms }, total: a.total, fps: this.engine.stats.fps() });
   }
   private ensureLimitPanel() {
@@ -884,7 +885,6 @@ export class App implements GameWorld, MissionWorld {
     this.view.focus.copy(this.rig.look);
     const renderMs = this.view.render();
     e.stats.lastRenderMs = renderMs;
-    e.stats.renderTaken = false;
     const info = this.view.renderer.info.render;
     this.lastCalls = info.calls;
     this.lastTris = info.triangles;

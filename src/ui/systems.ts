@@ -4,7 +4,7 @@
 import { FONT_MONO, FONT_UI, UI, WORKSHOPS, type WorkshopId } from '../config';
 import type { Engine, EngineEvent, Phase } from '../core/engine';
 import { PHASE_WS } from '../core/engine';
-import { FitCanvas } from './dom';
+import { FitCanvas, h } from './dom';
 import { clamp01, easeInOutCubic, easeInOutSine, smooth } from '../viz/anim';
 
 type Pt = { x: number; y: number };
@@ -43,13 +43,20 @@ export class SystemsView {
   /** проявление блока при постройке на камеру 0…1 */
   build = new Map<WorkshopId, number>();
   private lastVt = 0;
+  /** узкий экран: схема шире окна и листается вбок; сюда — за каким цехом едем */
+  private scroller: HTMLElement;
+  private followId = '';
 
   constructor(
     parent: HTMLElement,
     private engine: Engine,
     private info: NodeInfo,
   ) {
-    this.c = new FitCanvas(parent);
+    // холст лежит во внутреннем слое: на телефоне слой шире окна (стили .sys-wide), окно листается вбок
+    const wide = h('div', 'sys-wide');
+    parent.appendChild(wide);
+    this.scroller = parent;
+    this.c = new FitCanvas(wide);
     engine.on((ev) => this.onEvent(ev));
   }
 
@@ -246,6 +253,23 @@ export class SystemsView {
     }
     // блоки
     for (const [id, n] of this.nodes) this.drawNode(id, n);
+    this.followActive();
+  }
+
+  /** узкий экран: цех, куда сейчас пришёл приказ, сам подъезжает в окно */
+  private followActive() {
+    const sc = this.scroller;
+    if (sc.scrollWidth <= sc.clientWidth + 4) return;
+    let best: WorkshopId | null = null;
+    let bv = 0.6;
+    for (const [id, v] of this.act) if (v > bv) ((bv = v), (best = id));
+    if (!best || best === this.followId) return;
+    this.followId = best;
+    const n = this.nodes.get(best);
+    if (!n) return;
+    const L = sc.scrollLeft,
+      W = sc.clientWidth;
+    if (n.x - n.w / 2 < L + 8 || n.x + n.w / 2 > L + W - 8) sc.scrollTo({ left: Math.max(0, n.x - W / 2), behavior: 'smooth' });
   }
 
   private drawNode(id: WorkshopId, n: { x: number; y: number; w: number; h: number }) {

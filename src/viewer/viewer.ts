@@ -15,7 +15,7 @@ const NUDGE_AFTER_MS = 30000;
 import { MAX_CUBES, decodeMission, encodeMission, type MissionCube } from './missionlink';
 import { appLink, backButton, haptic, initTelegram, loadProgress, saveProgress, share, startParam, userName } from './tg';
 
-type Progress = { v: 1; started: boolean; ticket: string; done: string[]; phone?: number; released?: boolean };
+type Progress = { v: 1; started: boolean; ticket: string; done: string[]; phone?: number; released?: boolean; name?: string };
 type Mode = 'home' | 'story' | 'phone' | 'tickets' | 'release' | 'credits' | 'workshop' | 'editor';
 
 const COUNTED = TICKETS.filter((t) => t.counted);
@@ -79,11 +79,13 @@ export class Viewer {
     await initTelegram();
     const saved = await loadProgress<Progress>();
     if (saved && saved.v === 1) this.p = { ...this.p, ...saved };
-    this.name = userName();
+    this.name = userName() || this.p.name || '';
     const code = startParam();
     const m = code ? decodeMission(code) : null;
     if (m) return this.workshop(m);
     this.home();
+    // ссылку на миссию обрезал мессенджер или её испортили — честно говорим, а не молчим
+    if (code && !m) this.screen?.prepend(el('div', 'vw-note vw-warn', 'Миссию из ссылки прочитать не удалось: ссылка обрезана или испорчена. Попроси прислать её ещё раз.'));
   }
 
   private save() {
@@ -380,7 +382,11 @@ export class Viewer {
           if (!inp.value.trim()) return;
           c.f.nameNum = nameNumber(inp.value);
           out.textContent = `«${inp.value.trim()}» = ${c.f.nameNum}`;
-          if (!this.name) this.name = inp.value.trim();
+          if (!this.name) {
+            this.name = inp.value.trim();
+            this.p.name = this.name;
+            this.save();
+          }
         }),
       );
       box.append(r, out);
@@ -541,7 +547,7 @@ export class Viewer {
     const u = this.phoneUi;
     if (!u) return;
     const a = this.a;
-    const avg = a.engine.stats.average(15);
+    const avg = a.engine.stats.median(30);
     u.count.innerHTML = `<b>${a.crowd?.people.length ?? 0}</b> ${plural(a.crowd?.people.length ?? 0)} · такт <b>${avg.total.toFixed(1).replace('.', ',')}</b> мс`;
     u.bar.innerHTML = '';
     for (const ph of ['render', 'physics', 'anim', 'sound', 'scripts', 'loader'] as Phase[]) {
@@ -624,7 +630,19 @@ export class Viewer {
       }
     }
     if (done === COUNTED.length) s.appendChild(el('div', 'vw-badge', 'Значок «Собрал движок целиком»'));
-    s.appendChild(btn('Домой', 'vw-btn alt', () => this.home()));
+    const row = el('div', 'vw-row');
+    const again = btn('Начать неделю заново', 'vw-btn alt', () => {
+      if (!again.dataset.sure) {
+        again.dataset.sure = '1';
+        again.textContent = 'Точно? Галочки пропадут — нажми ещё раз';
+        return;
+      }
+      this.p = { v: 1, started: false, ticket: TICKETS[0].id, done: [], phone: this.p.phone, name: this.p.name };
+      this.save();
+      this.story();
+    });
+    row.append(btn('Домой', 'vw-btn alt', () => this.home()), again);
+    s.appendChild(row);
   }
 
   // ───────── релиз ─────────

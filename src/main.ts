@@ -10,26 +10,29 @@ import { App } from './app';
 import { ENGINE_NAME } from './config';
 import { Viewer } from './viewer/viewer';
 
-document.title = `${ENGINE_NAME} — редактор`;
+// по умолчанию человек попадает в слой для зрителя; редактор и запись — по ?editor, ?stage, ?scene, ?rec
+const q = new URLSearchParams(location.search);
+const viewer = !['editor', 'stage', 'scene', 'rec'].some((k) => q.has(k));
+document.title = viewer ? ENGINE_NAME : `${ENGINE_NAME} — редактор`;
 
 const app = new App(document.getElementById('app') as HTMLElement);
 // для записи кадров и проверки из браузера
 (window as unknown as { __app: App }).__app = app;
 app
-  .init()
+  .init(viewer ? 5 : undefined)
   .then(async () => {
     app.start();
-    // по умолчанию человек попадает в слой для зрителя; редактор и запись — по ?editor, ?stage, ?scene, ?rec
-    const q = new URLSearchParams(location.search);
-    if (!['editor', 'stage', 'scene', 'rec'].some((k) => q.has(k))) {
+    if (viewer) {
       const v = new Viewer(app);
       (window as unknown as { __viewer: Viewer }).__viewer = v;
       await v.start();
     }
+    document.getElementById('boot')?.remove();
     (window as unknown as { __ready: boolean }).__ready = true;
   })
   .catch((e) => {
     console.error(e);
+    document.getElementById('boot')?.remove();
     const d = document.createElement('pre');
     d.style.cssText = 'position:fixed;left:16px;top:56px;color:#e5534b;font:14px monospace;white-space:pre-wrap;z-index:9';
     d.textContent = 'Ошибка запуска: ' + (e?.stack ?? e);

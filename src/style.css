@@ -688,3 +688,19 @@ input.ti[type='color'] {
 .inspector .prop input.ti {
   width: 90px;
 }
+
+/* «Системы» на узком экране: схема шире окна, окно листается пальцем вбок */
+.sys-wide {
+  width: 100%;
+  height: 100%;
+}
+@media (max-width: 640px) {
+  .page[data-tab='systems'] {
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+  }
+  .sys-wide {
+    width: 900px;
+  }
+}

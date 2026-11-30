@@ -750,3 +750,10 @@
 .vw-door .st {
   white-space: nowrap;
 }
+.vw-note.vw-warn {
+  color: #f0a43a;
+  border: 1px solid #6d5426;
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin: 0 0 12px;
+}
