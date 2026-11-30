@@ -116,7 +116,8 @@ export class LimitView {
     }
     g.font = `500 11px ${FONT_UI}`;
     let ly = T + 4;
-    for (const ph of ORDER) {
+    // на узком экране — четыре главных цеха (скрипты и загрузчик там почти ноль), иначе легенда упирается в ось
+    for (const ph of narrow ? ORDER.slice(0, 4) : ORDER) {
       g.fillStyle = PHASE_COLORS[ph];
       g.fillRect(R + (narrow ? 10 : 18), ly, 9, 9);
       g.fillStyle = UI.dim;
@@ -125,6 +126,7 @@ export class LimitView {
     }
     // подпись оси — справа от графика, под легендой: на числах оси она не лежит
     g.fillStyle = UI.faint;
-    g.fillText('люди', R + (narrow ? 10 : 18), B + 14);
+    // на узком экране подписи оси нет: шапка и так говорит «от числа людей», а места под ней нет
+    if (!narrow) g.fillText('люди', R + 18, B + 14);
   }
 }
