@@ -36,13 +36,31 @@ export class LimitView {
     g.textBaseline = 'alphabetic';
     const S = this.samples;
     const lastS = S[S.length - 1];
-    g.fillText(`Предел: время такта от числа людей в квартале · ${this.device}`, 14, 18);
-    g.font = `500 11px ${FONT_MONO}`;
-    g.fillStyle = UI.dim;
-    g.fillText(lastS ? `сейчас людей ${lastS.n} · такт ${num(lastS.total)} мс · ${Math.round(lastS.fps)} к/с${this.overflowAt ? ` · кадр перестал помещаться на ${this.overflowAt} людях` : ''}` : 'людей пока не добавляли — скрипт «Толпа»', 14, 34);
-    const L = 54,
-      T = 50,
-      R = w - 150,
+    const narrow = w < 560;
+    // уместилось — последнее число людей до перебора; это и есть результат
+    const fitN = this.overflowAt ? Math.max(0, ...S.filter((s) => s.n < this.overflowAt).map((s) => s.n)) : 0;
+    const status = this.overflowAt
+      ? `уместилось ${fitN} · при ${this.overflowAt} людях кадр уже не помещается`
+      : lastS
+        ? `сейчас людей ${lastS.n} · такт ${num(lastS.total)} мс · ${Math.round(lastS.fps)} к/с`
+        : 'людей пока не добавляли — скрипт «Толпа»';
+    if (narrow) {
+      g.fillText('Предел: время такта от числа людей', 12, 17);
+      g.font = `500 10px ${FONT_MONO}`;
+      g.fillStyle = UI.faint;
+      g.fillText(this.device.split(' · ').slice(0, 2).join(' · '), 12, 31);
+      g.font = `500 11px ${FONT_MONO}`;
+      g.fillStyle = this.overflowAt ? UI.text : UI.dim;
+      g.fillText(status, 12, 46);
+    } else {
+      g.fillText(`Предел: время такта от числа людей в квартале · ${this.device}`, 14, 18);
+      g.font = `500 11px ${FONT_MONO}`;
+      g.fillStyle = this.overflowAt ? UI.text : UI.dim;
+      g.fillText(status, 14, 34);
+    }
+    const L = narrow ? 46 : 54,
+      T = narrow ? 60 : 50,
+      R = w - (narrow ? 118 : 150),
       B = h - 30;
     const maxN = Math.max(100, ...S.map((s) => s.n)) * 1.05;
     const maxMs = Math.max(45, ...S.map((s) => s.total)) * 1.1;
@@ -100,12 +118,13 @@ export class LimitView {
     let ly = T + 4;
     for (const ph of ORDER) {
       g.fillStyle = PHASE_COLORS[ph];
-      g.fillRect(R + 18, ly, 9, 9);
+      g.fillRect(R + (narrow ? 10 : 18), ly, 9, 9);
       g.fillStyle = UI.dim;
-      g.fillText(`${RU[ph]}${lastS ? ` ${num(lastS.ms[ph])}` : ''}`, R + 32, ly + 8);
-      ly += 17;
+      g.fillText(`${RU[ph]}${lastS ? ` ${num(lastS.ms[ph])}` : ''}`, R + (narrow ? 23 : 32), ly + 8);
+      ly += narrow ? 15 : 17;
     }
+    // подпись оси — справа от графика, под легендой: на числах оси она не лежит
     g.fillStyle = UI.faint;
-    g.fillText('люди →', R - 40, B + 14);
+    g.fillText('люди', R + (narrow ? 10 : 18), B + 14);
   }
 }

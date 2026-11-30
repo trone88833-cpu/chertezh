@@ -73,7 +73,7 @@ const steps = {
   owl: async () => page.locator('.vw-chip', { hasText: /^ночь$/ }).click(),
   push: async () => click('Толкнуть слабо'),
   tall: async () => click('Сесть без подгонки'),
-  phone: async () => click('Проверить телефон'),
+  phone: async () => click(phone ? 'Проверить телефон' : 'Проверить компьютер'),
   release: async () => click('Выпустить игру'),
 };
 const limits = { ball: 25, car: 40, disk: 40, kitten: 40, name: 8, mission: 90, angry: 40, noangry: 90, dog: 60, silent: 8, sign: 90, radio: 60, reflect: 10, fog: 10, owl: 60, push: 15, tall: 15, phone: 120, release: 8 };

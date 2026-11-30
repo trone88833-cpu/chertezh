@@ -505,7 +505,6 @@ Object.assign(COMMANDS, {
         return;
       }
       const step = Number(a.по);
-      let over = 0;
       let n = 0;
       for (let round = 0; round < 60; round++) {
         // секунду смотрим, сколько стоит такт при этом числе людей
@@ -515,12 +514,17 @@ Object.assign(COMMANDS, {
         }
         const s = LIM.sample();
         if (s.total > 33.3) {
-          if (over === 0) {
-            LIM.overflow(n);
-            c.log(`Предел: при ${n} людях такт ${s.total.toFixed(1).replace('.', ',')} мс — кадр больше не помещается в 33,3 мс, картинка начинает дёргаться`, 'err', 'exec');
+          // одиночный всплеск не в счёт: ещё секунду при том же числе людей
+          for (let i = 0; i < 30; i++) {
+            cube.note = `людей ${n} · проверяю ещё раз`;
+            yield WAIT;
           }
-          over++;
-          if (over >= 2) break;
+          const s2 = LIM.sample();
+          if (s2.total > 33.3) {
+            LIM.overflow(n);
+            c.log(`Предел: при ${n} людях такт ${s2.total.toFixed(1).replace('.', ',')} мс — кадр больше не помещается в 33,3 мс, картинка начинает дёргаться. Уместилось ${Math.max(0, n - step)}.`, 'err', 'exec');
+            break;
+          }
         }
         n = LIM.add(step);
       }

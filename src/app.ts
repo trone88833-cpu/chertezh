@@ -157,6 +157,7 @@ export class App implements GameWorld, MissionWorld {
         return { n: this.crowd?.people.length ?? 0, total: a.total };
       },
       overflow: (n) => {
+        this.limitSample();
         if (this.limitView) this.limitView.overflowAt = n;
       },
     });

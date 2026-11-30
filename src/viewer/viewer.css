@@ -791,3 +791,134 @@
   transform: scale(0.97);
   filter: brightness(1.18);
 }
+/* ── телефон: чат и тикет — главный экран; мир и окно изнанки над ними, пониже ── */
+@media (max-width: 820px) {
+  .editor.viewer {
+    grid-template-rows: 0 24vh 20vh minmax(0, 1fr);
+  }
+  /* последнее сообщение коллеги видно целиком: высота чата не меньше него (--vw-last ставит viewer.ts),
+     карточка тикета берёт остальное и листается внутри себя */
+  .vw-msgs {
+    flex: 1 1 0;
+    min-height: var(--vw-last, 92px);
+  }
+  .vw-card {
+    flex: 0 1 auto;
+    min-height: 0;
+    max-height: none;
+  }
+  .vw-cubes {
+    gap: 3px;
+    padding-bottom: 6px;
+  }
+  .vw-cube {
+    padding: 2px 4px 2px 8px;
+    font-size: 13px;
+  }
+  .vw-cube .vw-mini {
+    width: 36px;
+    min-height: 28px;
+    padding: 0;
+  }
+  .vw-ticket .tt {
+    font-size: 15px;
+  }
+}
+@media (max-width: 820px) and (max-height: 780px) {
+  .editor.viewer {
+    grid-template-rows: 0 22vh 19vh minmax(0, 1fr);
+  }
+}
+/* телефон, тикет с кубиками: пока кубики расставляются, окна изнанки нет — список целиком на экране */
+@media (max-width: 820px) {
+  .editor.viewer.vw-arrange {
+    grid-template-rows: 0 22vh 0 minmax(0, 1fr);
+  }
+  .editor.viewer.vw-arrange .dock {
+    display: none;
+  }
+  .editor.viewer.vw-arrange .vw-cubes + * {
+    margin-top: 0;
+  }
+}
+@media (max-width: 820px) and (max-height: 780px) {
+  .editor.viewer.vw-arrange {
+    grid-template-rows: 0 18vh 0 minmax(0, 1fr);
+  }
+}
+@media (max-width: 820px) {
+  /* подпись «Кубики миссии — порядок сверху вниз» повторяет текст тикета — на телефоне её нет */
+  .editor.viewer.vw-arrange .vw-card .vw-ctl-l {
+    display: none;
+  }
+}
+@media (max-width: 820px) and (max-height: 780px) {
+  .vw-cube .vw-mini {
+    min-height: 26px;
+  }
+  .vw-cubes {
+    gap: 2px;
+  }
+}
+/* мастерская: плашка «← Студия / Поделиться миссией» и подсказка — на своей подложке, а не поверх мира с подписями */
+.vw-float {
+  background: rgba(22, 24, 28, 0.94);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 6px 8px;
+}
+.vw-toast {
+  text-shadow: none;
+  text-align: left;
+}
+/* релиз: окно титров над карточкой со значком; титры входят снизу окна и уходят за его верх */
+.vw-release {
+  display: flex;
+  flex-direction: column;
+  padding: 18px 18px 0;
+}
+.vw-rollbox {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 10%, #000 90%, transparent 100%);
+  mask-image: linear-gradient(180deg, transparent 0, #000 10%, #000 90%, transparent 100%);
+}
+.vw-rollbox .vw-roll {
+  position: absolute;
+  left: 0;
+  right: 0;
+  padding-top: 0;
+  animation: vwRollBox 34s linear forwards;
+}
+@keyframes vwRollBox {
+  from {
+    top: 100%;
+    transform: translateY(0);
+  }
+  to {
+    top: 0;
+    transform: translateY(-100%);
+  }
+}
+.vw-release .vw-relcard {
+  position: static;
+  flex: none;
+  width: 100%;
+  max-width: 600px;
+  padding: 12px 0 22px;
+  background: none;
+}
+@media (max-width: 820px) and (max-height: 780px) {
+  .vw-cube {
+    padding: 1px 4px 1px 8px;
+  }
+  .vw-cube .vw-mini {
+    min-height: 24px;
+  }
+  .editor.viewer.vw-arrange .vw-ticket .tt {
+    font-size: 14px;
+  }
+}

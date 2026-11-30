@@ -19,6 +19,8 @@ type Progress = { v: 1; started: boolean; ticket: string; done: string[]; phone?
 type Mode = 'home' | 'story' | 'phone' | 'tickets' | 'release' | 'credits' | 'workshop' | 'editor';
 
 const COUNTED = TICKETS.filter((t) => t.counted);
+/** что проверяем: сенсорный экран — телефон, иначе компьютер (так же решается лёгкий режим) */
+const DEVICE = LIGHT ? 'телефон' : 'компьютер';
 const PHASE_RU: Record<Phase, string> = { scripts: 'скрипты', loader: 'загрузчик', physics: 'физика', anim: 'анимация', sound: 'звук', render: 'кадр' };
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', html = ''): HTMLElementTagNameMap[K] {
@@ -56,7 +58,7 @@ export class Viewer {
   private typing = false;
   private gen = 0;
   private limit: { onDone: (n: number, phase: string, ms: number) => void; started: number } | null = null;
-  private phoneUi: { count: HTMLElement; bar: HTMLElement; line: HTMLElement; box: HTMLElement } | null = null;
+  private phoneUi: { count: HTMLElement; bar: HTMLElement; line: HTMLElement; box: HTMLElement; final?: { n: number; total: number; ms: Record<Phase, number>; over: number } } | null = null;
   private followed = '';
   private uiTick = 0;
   /** когда в чате или на экране что-то было в последний раз — для подсказок коллег */
@@ -105,7 +107,7 @@ export class Viewer {
   }
   private leaveLayout() {
     const ed = this.a.shell.root;
-    ed.classList.remove('viewer');
+    ed.classList.remove('viewer', 'vw-arrange');
     this.panel?.remove();
     this.top?.remove();
     this.dockHead?.remove();
@@ -186,7 +188,7 @@ export class Viewer {
       d.onclick = fn;
       doors.appendChild(d);
     };
-    door('1', 'Сколько людей потянет мой телефон?', 'Полминуты: в квартал заходят люди, пока кадр помещается', this.p.phone !== undefined ? `твой результат: ${this.p.phone} человек` : '', () => this.phoneTest(), true);
+    door('1', `Сколько людей потянет мой ${DEVICE}?`, 'Полминуты: в квартал заходят люди, пока кадр помещается', this.p.phone !== undefined ? `твой результат: ${this.p.phone} человек` : '', () => this.phoneTest(), true);
     door('2', 'Первая неделя на студии', 'Нашей студии нужен свой движок. Пять дней, коллеги, тикеты', this.p.released ? 'игра выпущена' : this.p.started ? `день ${cur.day} из 5` : 'начать', () => this.story());
     door('3', 'Все тикеты', 'Задания, которые проверяет сам движок', `${done} из ${COUNTED.length}`, () => this.tickets());
     door('4', 'Мастерская', 'Свои кубики-приказы, таблицы и миссия по ссылке', '', () => this.workshop(null));
@@ -244,7 +246,22 @@ export class Viewer {
     this.scroll();
   }
   private scroll() {
-    if (this.list) this.list.scrollTop = this.list.scrollHeight;
+    const list = this.list;
+    if (!list) return;
+    this.fitChat();
+    list.scrollTop = list.scrollHeight;
+    // карточка могла поменять высоту — ещё раз после раскладки, чтобы последнее сообщение было внизу целиком
+    requestAnimationFrame(() => (list.scrollTop = list.scrollHeight));
+  }
+  /** телефон: чат не ниже последнего сообщения коллеги (до 45 % панели), карточка тикета берёт остальное */
+  private fitChat() {
+    const list = this.list,
+      panel = this.panel;
+    if (!list || !panel) return;
+    const ms = list.querySelectorAll('.vw-msg');
+    const last = ms[ms.length - 1] as HTMLElement | undefined;
+    const want = last ? last.offsetHeight + 34 : 92;
+    list.style.setProperty('--vw-last', Math.round(Math.min(panel.clientHeight * 0.45, Math.max(92, want))) + 'px');
   }
 
   /** сообщения коллег по одному, с «печатает…» — чтобы чат жил */
@@ -282,15 +299,18 @@ export class Viewer {
 
   private cardButtons(bs: [string, () => void][]) {
     if (!this.card) return;
+    this.a.shell.root.classList.remove('vw-arrange');
     this.card.innerHTML = '';
     const row = el('div', 'vw-row');
     for (const [l, f] of bs) row.appendChild(btn(l, 'vw-btn main', f));
     this.card.appendChild(row);
+    this.scroll();
   }
 
   private openTicket(t: Ticket, restore = false) {
     this.ticket = t;
     this.completed = false;
+    this.a.shell.root.classList.remove('vw-arrange');
     this.p.ticket = t.id;
     this.save();
     if (this.top) (this.top.querySelector('.vw-top-title') as HTMLElement).textContent = `Студия «${STUDIO}» · день ${t.day}`;
@@ -330,7 +350,7 @@ export class Viewer {
     card.innerHTML = '';
     const P = PEOPLE[t.from];
     const head = el('div', 'vw-ticket');
-    head.innerHTML = `<div class="lbl">Тикет от ${esc(P.name)}${t.counted ? ` · ${COUNTED.indexOf(t) + 1} из ${COUNTED.length}` : ''}</div><div class="tt">${esc(t.task)}</div>`;
+    head.innerHTML = `<div class="lbl">Тикет от ${esc(P.gen)}${t.counted ? ` · ${COUNTED.indexOf(t) + 1} из ${COUNTED.length}` : ''}</div><div class="tt">${esc(t.task)}</div>`;
     card.appendChild(head);
     if (t.hint) {
       const h = el('details', 'vw-hint');
@@ -339,8 +359,18 @@ export class Viewer {
     }
     for (const k of t.controls ?? []) card.appendChild(this.control(k, c));
     const row = el('div', 'vw-row');
-    for (const ac of t.actions(c)) row.appendChild(btn(ac.label, 'vw-btn ' + (ac.alt ? 'alt' : 'main'), () => ac.run(c)));
+    // телефон: пока расставляешь кубики, окно изнанки спрятано — все кубики видны; после запуска оно возвращается
+    const arrange = (t.controls ?? []).some((k) => k === 'cubes' || k === 'cubesRemove');
+    this.a.shell.root.classList.toggle('vw-arrange', arrange);
+    for (const ac of t.actions(c))
+      row.appendChild(
+        btn(ac.label, 'vw-btn ' + (ac.alt ? 'alt' : 'main'), () => {
+          this.a.shell.root.classList.remove('vw-arrange');
+          ac.run(c);
+        }),
+      );
     if (row.children.length) card.appendChild(row);
+    this.scroll();
   }
 
   /** поля тикета: таблицы, имя, кубики, погода */
@@ -470,7 +500,7 @@ export class Viewer {
   phoneTest() {
     this.mode = 'phone';
     this.clearScreen();
-    this.enterLayout('Сколько людей потянет мой телефон?');
+    this.enterLayout(`Сколько людей потянет мой ${DEVICE}?`);
     this.worldFor(8);
     this.a.rig.cut({ pos: [-6, 26, 30], look: [-4, 0, 2], fov: 50 });
     this.setDock('limit', 'окно «Предел»: время такта по цехам');
@@ -480,7 +510,7 @@ export class Viewer {
   private phonePanel(host: HTMLElement, inStory: boolean) {
     host.querySelector('.vw-phone')?.remove();
     const box = el('div', 'vw-phone');
-    box.innerHTML = `<div class="vw-ph-title">Сколько людей потянет твой телефон?</div>
+    box.innerHTML = `<div class="vw-ph-title">Сколько людей потянет твой ${DEVICE}?</div>
       <div class="vw-ph-sub">В квартал по десять заходят прохожие: у каждого тело, ходьба, шаги и тридцать деталей в кадре. Кадр должен успевать за 33 тысячных секунды.</div>`;
     const count = el('div', 'vw-ph-count', '—');
     const bar = el('div', 'vw-ph-bar');
@@ -513,13 +543,13 @@ export class Viewer {
 
   private phoneResult(box: HTMLElement, n: number, phase: string, ms: number, inStory: boolean) {
     const r = el('div', 'vw-result');
-    r.innerHTML = `<div class="big">${n ? `Твой телефон потянул <b>${n}</b> ${plural(n)}` : 'Твой телефон не потянул даже первых <b>10</b> человек'}</div>
+    r.innerHTML = `<div class="big">${n ? `Твой ${DEVICE} потянул <b>${n}</b> ${plural(n)}` : `Твой ${DEVICE} не потянул даже первых <b>10</b> человек`}</div>
       <div>А в больших городах в играх вокруг тебя — сотни.</div>
       <div class="dim">Больше всего времени съел цех «${esc(phase)}»: ${ms.toFixed(1).replace('.', ',')} мс из 33.</div>
       <div class="dim small">Результат примерный: он зависит от нагрева, заряда и браузера.</div>`;
     const row = el('div', 'vw-row');
     row.append(
-      btn('Поделиться', 'vw-btn main', () => share(`Мой телефон потянул ${n} ${plural(n)} в движке «${ENGINE_NAME}». А сколько потянет твой?`)),
+      btn('Поделиться', 'vw-btn main', () => share(`Мой ${DEVICE} потянул ${n} ${plural(n)} в движке «${ENGINE_NAME}». А сколько потянет твой?`)),
       btn('Ещё раз', 'vw-btn alt', () => {
         r.remove();
         this.phonePanel(this.panel!, inStory);
@@ -539,9 +569,13 @@ export class Viewer {
     this.limit = null;
     const lv = a.limitView;
     const over = lv?.overflowAt ?? 0;
-    const n = over ? Math.max(0, over - 10) : (a.crowd?.people.length ?? 0);
     const samples = lv?.samples ?? [];
+    // уместилось — последнее число людей до перебора (так же считает окно «Предел»)
+    const n = over ? Math.max(0, ...samples.filter((x) => x.n < over).map((x) => x.n)) : (a.crowd?.people.length ?? 0);
     const fit = samples.filter((x) => x.n <= n).pop() ?? samples[samples.length - 1];
+    // в мире остаются те, кто поместился: на экране одно число
+    if (over && a.crowd && a.crowd.people.length > n) a.crowd.remove(a.crowd.people.length - n, a.anim.walkers);
+    if (this.phoneUi && fit) this.phoneUi.final = { n, total: fit.total, ms: fit.ms, over };
     let top: Phase = 'render';
     if (fit) for (const ph of ['render', 'physics', 'anim', 'sound'] as Phase[]) if (fit.ms[ph] > fit.ms[top]) top = ph;
     L.onDone(n, PHASE_RU[top], fit ? fit.ms[top] : 0);
@@ -551,8 +585,11 @@ export class Viewer {
     const u = this.phoneUi;
     if (!u) return;
     const a = this.a;
-    const avg = a.engine.stats.median(30);
-    u.count.innerHTML = `<b>${a.crowd?.people.length ?? 0}</b> ${plural(a.crowd?.people.length ?? 0)} · такт <b>${avg.total.toFixed(1).replace('.', ',')}</b> мс`;
+    // проверка кончилась — счётчик стоит на результате (тот же замер, что в итоге и в окне «Предел»)
+    const F = u.final;
+    const avg = F ? { total: F.total, ms: F.ms } : a.engine.stats.median(30);
+    const people = F ? F.n : (a.crowd?.people.length ?? 0);
+    u.count.innerHTML = `<b>${people}</b> ${plural(people)} · такт <b>${avg.total.toFixed(1).replace('.', ',')}</b> мс`;
     u.bar.innerHTML = '';
     for (const ph of ['render', 'physics', 'anim', 'sound', 'scripts', 'loader'] as Phase[]) {
       const w = (avg.ms[ph] / FRAME_BUDGET_MS) * 100;
@@ -564,7 +601,15 @@ export class Viewer {
       u.bar.appendChild(seg);
     }
     u.bar.classList.toggle('over', avg.total > FRAME_BUDGET_MS);
-    u.line.textContent = avg.total > FRAME_BUDGET_MS ? 'Кадр больше не помещается в 33 мс — картинка начинает дёргаться' : this.limit ? 'Кадр помещается — добавляем ещё десять' : '';
+    u.line.textContent = F
+      ? F.over
+        ? `Кадр помещается. При ${F.over} людях он уже не помещается в 33 мс`
+        : ''
+      : avg.total > FRAME_BUDGET_MS
+        ? 'Кадр не помещается в 33 мс — проверяю ещё секунду'
+        : this.limit
+          ? 'Кадр помещается — добавляем ещё десять'
+          : '';
   }
 
   // ───────── каждый кадр ─────────
@@ -604,6 +649,42 @@ export class Viewer {
     }
     this.limitFrame();
     if (++this.uiTick % 6 === 0) this.phoneUiFrame();
+    if (this.uiTick % 3 === 0) this.declutter();
+  }
+
+  /** подписи в мире не налезают друг на друга и на плашки слоя: близкую поднимаем выше, некуда — прячем */
+  private declutter() {
+    const layer = document.querySelector('.labels-layer') as HTMLElement | null;
+    if (!layer || layer.style.display === 'none') return;
+    const busy: DOMRect[] = [];
+    for (const sel of ['.vw-top', '.vw-float']) {
+      const e = document.querySelector(sel);
+      if (e) busy.push(e.getBoundingClientRect());
+    }
+    const prio = (t: string) => (/седан|купе/.test(t) ? 3 : /Водитель|Напарник/.test(t) ? 2 : /Прохож/.test(t) ? 0 : 1);
+    const tags = ([...layer.children] as HTMLElement[]).filter((e) => e.style.display !== 'none' && e.textContent);
+    tags.sort((a, b) => prio(b.textContent!) - prio(a.textContent!));
+    for (const e of tags) {
+      e.style.translate = '';
+      e.style.visibility = '';
+    }
+    // подпись, обрезанная краем окна мира, читается как обрывок — её прячем
+    const vp = this.a.shell.viewport.getBoundingClientRect();
+    const inside = (r: DOMRect) => r.left >= vp.left - 1 && r.right <= vp.right + 1 && r.top >= vp.top - 1 && r.bottom <= vp.bottom + 1;
+    const hit = (a: DOMRect, b: DOMRect) => a.left < b.right + 2 && b.left < a.right + 2 && a.top < b.bottom + 1 && b.top < a.bottom + 1;
+    for (const e of tags) {
+      const r = e.getBoundingClientRect();
+      let placed = false;
+      for (let k = 0; k < 3 && !placed; k++) {
+        const dy = -k * (r.height + 3);
+        const rr = new DOMRect(r.x, r.y + dy, r.width, r.height);
+        if (!inside(rr) || busy.some((b) => hit(b, rr))) continue;
+        if (dy) e.style.translate = `0 ${dy}px`;
+        busy.push(rr);
+        placed = true;
+      }
+      if (!placed) e.style.visibility = 'hidden';
+    }
   }
 
   // ───────── все тикеты ─────────
@@ -673,9 +754,12 @@ export class Viewer {
       <div class="r-sec">Шеф</div><div class="r-name">${PEOPLE.шеф.name}</div>
       <div class="r-sec">Музыка</div><div class="r-name">VividReality · Zane Little Music</div>
       <div class="r-sec">Радиоспектакль</div><div class="r-name">А. П. Чехов, «Предложение» · LibriVox</div>
-      <div class="r-sec">Предел телефона</div><div class="r-name">${this.p.phone !== undefined ? this.p.phone + ' ' + plural(this.p.phone) : 'не проверяли'}</div>
+      <div class="r-sec">Предел: ${DEVICE}</div><div class="r-name">${this.p.phone !== undefined ? this.p.phone + ' ' + plural(this.p.phone) : 'не проверяли'}</div>
       <div class="r-end">Спасибо, что дочитал</div>`;
-    s.appendChild(roll);
+    // титры едут в своём окне над значком и кнопками и уходят за его верхний край, а не под карточку
+    const box = el('div', 'vw-rollbox');
+    box.appendChild(roll);
+    s.appendChild(box);
     const card = el('div', 'vw-relcard');
     card.innerHTML = `<div class="vw-badge">Значок «${all ? 'Собрал движок целиком' : 'Собрал движок за неделю'}»</div>`;
     const row = el('div', 'vw-row');

@@ -7,15 +7,17 @@ import type { App } from '../app';
 import type { DockTab } from '../ui/editor';
 import { PRESETS } from '../core/commands';
 import { groupDigits, jenkins } from '../core/hash';
+import { LIGHT } from '../config';
 
 export type Who = 'шеф' | 'лиза' | 'гоша' | 'вера' | 'тимур' | 'олег';
-export const PEOPLE: Record<Who, { name: string; role: string; color: string }> = {
-  шеф: { name: 'Борис Аркадьевич', role: 'шеф студии', color: '#e0a64a' },
-  лиза: { name: 'Лиза', role: 'сценаристка', color: '#d9739a' },
-  гоша: { name: 'Гоша', role: 'звук', color: '#4fb3d9' },
-  вера: { name: 'Вера', role: 'свет и кадр', color: '#b98ce0' },
-  тимур: { name: 'Тимур', role: 'анимация', color: '#6fcf8e' },
-  олег: { name: 'Олег', role: 'продюсер', color: '#8fa3c7' },
+/** gen — «от кого» (родительный падеж), задан прямо у человека, без правил склонения */
+export const PEOPLE: Record<Who, { name: string; gen: string; role: string; color: string }> = {
+  шеф: { name: 'Борис Аркадьевич', gen: 'Бориса Аркадьевича', role: 'шеф студии', color: '#e0a64a' },
+  лиза: { name: 'Лиза', gen: 'Лизы', role: 'сценаристка', color: '#d9739a' },
+  гоша: { name: 'Гоша', gen: 'Гоши', role: 'звук', color: '#4fb3d9' },
+  вера: { name: 'Вера', gen: 'Веры', role: 'свет и кадр', color: '#b98ce0' },
+  тимур: { name: 'Тимур', gen: 'Тимура', role: 'анимация', color: '#6fcf8e' },
+  олег: { name: 'Олег', gen: 'Олега', role: 'продюсер', color: '#8fa3c7' },
 };
 export const STUDIO = 'Сосна';
 export const GAME = 'Квартал';
@@ -488,13 +490,13 @@ export const TICKETS: Ticket[] = [
     id: 'phone',
     day: 5,
     counted: true,
-    short: 'Найди предел своего телефона',
+    short: LIGHT ? 'Найди предел своего телефона' : 'Найди предел своего компьютера',
     from: 'олег',
-    intro: ['Я Олег, продюсер. Вопрос на миллион: на каком телефоне пойдёт наша игра? Проверь на своём.'],
+    intro: [LIGHT ? 'Я Олег, продюсер. Вопрос на миллион: на каком телефоне пойдёт наша игра? Проверь на своём.' : 'Я Олег, продюсер. Вопрос на миллион: на каком железе пойдёт наша игра? Начнём с твоего компьютера — проверь.'],
     task: 'Запусти проверку: в квартал по десять будут заходить люди, пока кадр помещается в 33 мс.',
     stage: 8,
     tab: 'limit',
-    actions: () => [{ label: 'Проверить телефон', run: (c) => (c.f.start = true) }],
+    actions: () => [{ label: LIGHT ? 'Проверить телефон' : 'Проверить компьютер', run: (c) => (c.f.start = true) }],
     check: (c) => c.f.result !== undefined,
     done: (c) => [{ who: 'олег', text: c.f.result ? `${c.f.result} человек. А в больших городах в играх вокруг тебя сотни — нам есть куда расти. Но для «${GAME}» хватит.` : `Даже десяти не потянул? Значит, для «${GAME}» сделаем режим полегче. Так и выглядит предел движка.` }],
   },

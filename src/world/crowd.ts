@@ -71,6 +71,18 @@ export class Crowd {
     return this.people.length;
   }
 
+  /** убрать последних n прохожих (после проверки предела на экране остаются те, кто поместился) */
+  remove(n: number, walkers: Walker[]) {
+    for (let i = 0; i < n && this.people.length; i++) {
+      const p = this.people.pop()!;
+      const k = walkers.indexOf(p.w);
+      if (k >= 0) walkers.splice(k, 1);
+      p.w.man.removeFromParent();
+      this.phys.world.removeRigidBody(p.body);
+    }
+    return this.people.length;
+  }
+
   /** тела в физике идут за анимацией: скорость к месту, где сейчас нога ставит человека */
   private follow() {
     for (const p of this.people) {
