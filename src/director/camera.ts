@@ -18,6 +18,8 @@ export const CAM_POINTS: Record<string, CamPoint & { title: string }> = {
   sign: { title: 'Вывеска на ветру', pos: [-5.2, 2.5, -3.6], look: [-9.2, 3.1, -7.7], fov: 38 },
   engine: { title: 'Седан у дома, сбоку', pos: [-7.5, 1.9, 7.5], look: [-14, 0.9, 2.2], fov: 42 },
   park: { title: 'Парк и тротуар', pos: [-12, 2.6, 16], look: [-2, 1.2, 7], fov: 48 },
+  yards: { title: 'За домами, дворы', pos: [0, 9, -8], look: [-12, 2, -34], fov: 50 },
+  container: { title: 'Контейнер у дороги', pos: [13.5, 2.3, 15.5], look: [23, 1.4, 9], fov: 46 },
 };
 
 type Move = { from: CamPoint; to: CamPoint; t0: number; dur: number };

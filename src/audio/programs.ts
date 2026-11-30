@@ -19,9 +19,9 @@ export type SNode =
 
 export const NODE_KINDS: SNode['t'][] = ['запись', 'случайный', 'разом', 'повтор', 'если', 'посчитай', 'от движения', 'зёрна'];
 
-export type Bus = 'мир' | 'машины' | 'шаги' | 'удары';
-export const BUSES: Bus[] = ['мир', 'машины', 'шаги', 'удары'];
-export type Cat = 'птицы' | 'сверчки' | 'листва' | 'кондиционеры' | 'поток' | 'моторы' | 'шаги' | 'мяч' | 'вывеска' | 'стекло';
+export type Bus = 'мир' | 'машины' | 'шаги' | 'удары' | 'музыка' | 'голоса';
+export const BUSES: Bus[] = ['мир', 'машины', 'шаги', 'удары', 'музыка', 'голоса'];
+export type Cat = 'птицы' | 'сверчки' | 'листва' | 'кондиционеры' | 'поток' | 'моторы' | 'шаги' | 'мяч' | 'вывеска' | 'стекло' | 'собаки' | 'совы' | 'вода' | 'дождь' | 'контейнер' | 'хлопок' | 'музыка' | 'радио' | 'голоса';
 
 export const CAT_COLORS: Record<Cat, string> = {
   птицы: '#7cc67a',
@@ -34,6 +34,15 @@ export const CAT_COLORS: Record<Cat, string> = {
   мяч: '#e6e1d3',
   вывеска: '#b98ce0',
   стекло: '#d9739a',
+  собаки: '#c98a5a',
+  совы: '#7f86c9',
+  вода: '#5aa6c9',
+  дождь: '#93a7bd',
+  контейнер: '#5f9e6e',
+  хлопок: '#ffffff',
+  музыка: '#e36bd0',
+  радио: '#f07fae',
+  голоса: '#ffd27a',
 };
 
 export type ProgramDef = {
@@ -47,6 +56,10 @@ export type ProgramDef = {
   /** дальше не слышно совсем, м */
   max: number;
   root: SNode;
+  /** без места в мире: музыка, радио, дождь вокруг слушателя */
+  flat?: boolean;
+  /** кто должен жить в мире (таблица «мир»), чтобы звук прозвучал */
+  needs?: string;
 };
 
 const rec = (file: string): SNode => ({ t: 'запись', file });
@@ -149,6 +162,53 @@ export const PROGRAMS: Record<string, ProgramDef> = {
     root: { t: 'разом', items: [rec('glass_0'), rec('glass_3'), rec('metal_heavy_0')] },
   },
   мотор: { name: 'мотор', cat: 'моторы', bus: 'машины', gainDb: 0, ref: 3, max: 160, root: { t: 'зёрна', label: 'мотор из зёрен' } },
+  // ── этап 5: зоны города, мир отвечает на звук, музыка из дорожек
+  лай: {
+    name: 'лай',
+    cat: 'собаки',
+    bus: 'мир',
+    gainDb: -6,
+    ref: 3,
+    max: 120,
+    needs: 'собаки',
+    root: { t: 'если', v: 'далеко', eq: true, label: 'если собака далеко во дворах', then: rnd('dog_far_0', 'dog_far_1', 'dog_far_2', 'dog_far_3'), else: rnd('dog_0', 'dog_1', 'dog_2', 'dog_3', 'dog_4', 'dog_5') },
+  },
+  сова: { name: 'сова', cat: 'совы', bus: 'мир', gainDb: -12, ref: 3, max: 90, needs: 'совы', root: rnd('owl_0', 'owl_1') },
+  'птица зоны': { name: 'птица (зона парка)', cat: 'птицы', bus: 'мир', gainDb: -16, ref: 2, max: 70, needs: 'птицы', root: { t: 'посчитай', what: 'высота', label: 'высота ± 6 %', rate: (_v, r) => r.range(0.94, 1.06), item: rnd('bird_0', 'bird_1', 'bird_2', 'bird_3') } },
+  'гул дороги': { name: 'гул дороги', cat: 'поток', bus: 'мир', gainDb: -24, ref: 4, max: 60, root: { t: 'повтор', item: rec('traffic_far_loop') } },
+  вода: {
+    name: 'вода в трубе',
+    cat: 'вода',
+    bus: 'мир',
+    gainDb: -20,
+    ref: 1,
+    max: 35,
+    root: { t: 'если', v: 'дождь', eq: true, label: 'если идёт дождь', then: { t: 'посчитай', what: 'громкость', label: 'громче на 9 дБ', db: () => 9, item: { t: 'повтор', item: rec('water_loop') } }, else: { t: 'повтор', item: rec('water_loop') } },
+  },
+  дождь: { name: 'дождь', cat: 'дождь', bus: 'мир', gainDb: -14, ref: 1, max: 1, flat: true, root: { t: 'повтор', item: rec('rain_loop') } },
+  хлопок: { name: 'хлопок', cat: 'хлопок', bus: 'удары', gainDb: 0, ref: 2, max: 250, root: rec('clap') },
+  контейнер: {
+    name: 'контейнер гудит',
+    cat: 'контейнер',
+    bus: 'мир',
+    gainDb: -4,
+    ref: 3,
+    max: 90,
+    root: { t: 'посчитай', what: 'громкость', label: 'громкость от силы хлопка', db: (v) => Number(v.сила ?? 0), item: rnd('container_0', 'container_1') },
+  },
+  телефон: { name: 'звонок телефона', cat: 'голоса', bus: 'голоса', gainDb: -6, ref: 5, max: 50, root: rec('phone_ring') },
+  разговор: { name: 'разговор', cat: 'голоса', bus: 'голоса', gainDb: -1, ref: 8, max: 60, root: rec('talk') },
+  музыка: {
+    name: 'музыка миссии',
+    cat: 'музыка',
+    bus: 'музыка',
+    gainDb: -10,
+    ref: 1,
+    max: 1,
+    flat: true,
+    root: { t: 'разом', items: ['mus_noise', 'mus_pulse1', 'mus_pulse2', 'mus_saw1', 'mus_saw2', 'mus_saw3'].map((f) => ({ t: 'повтор', item: rec(f) }) as SNode) },
+  },
+  радио: { name: 'радио', cat: 'радио', bus: 'музыка', gainDb: -11, ref: 1, max: 1, flat: true, root: { t: 'повтор', item: rec('radio_loop') } },
 };
 
 // Номера деталей — чтобы окно «Звук» подсвечивало, по какой ветке прошла программа.

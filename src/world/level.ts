@@ -33,6 +33,8 @@ export class Level {
   glassGroup: THREE.Group | null = null;
   /** где стоят деревья (на них живут птицы звукового цеха) */
   trees: THREE.Vector3[] = [];
+  /** железные контейнеры (гудят от громкого звука, этап 5) */
+  containers: THREE.Vector3[] = [];
   private grid: THREE.GridHelper;
 
   constructor(scene: THREE.Scene) {
@@ -56,6 +58,7 @@ export class Level {
     this.glassCollider = null;
     this.glassGroup = null;
     this.trees = [];
+    this.containers = [];
     this.kind = kind;
     this.grid.visible = kind !== 'quarter';
     // земля — неподвижное тело физики
@@ -177,6 +180,37 @@ export class Level {
     this.glassCollider = W.createCollider(RAPIER.ColliderDesc.cuboid(S.glassW / 2, S.glassH / 2, 0.05).setTranslation(S.x, S.glassY0 + S.glassH / 2, S.glassZ));
     this.entities.push({ name: 'Автосалон', type: 'неподвижное тело', obj: back, info: () => [['размер', `${S.w} × ${S.d} м`], ['витрина', `${S.glassW} × ${S.glassH} м, стекло`]] });
     this.entities.push({ name: 'Витрина', type: 'разрушаемое стекло', obj: this.glassGroup, info: () => [['состояние', this.glassCollider ? 'целая' : 'разбита']] });
+
+    // водосточная труба на углу дома (у неё журчит вода — линия звуковой зоны)
+    const pipeMat = std('#6d7278', 0.45, 0.6);
+    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, H.h - 0.3, 12), pipeMat);
+    pipe.position.set(H.x - H.w / 2 + 0.45, H.h / 2 + 0.15, H.z + H.d / 2 + 0.25);
+    pipe.castShadow = true;
+    this.root.add(pipe);
+    const elbow = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.4, 12), pipeMat);
+    elbow.rotation.x = Math.PI / 2;
+    elbow.position.set(pipe.position.x, 0.35, pipe.position.z + 0.18);
+    this.root.add(elbow);
+    this.entities.push({ name: 'Водосточная труба', type: 'звуковая зона: линия', obj: pipe, info: () => [['высота', `${H.h} м`], ['звук', 'вода — из ближайшей к слушателю точки']] });
+    // железный контейнер у дороги — отзывается гулом на громкий звук
+    const cMat = std('#3f6b4a', 0.55, 0.5);
+    const cont = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BoxGeometry(6, 2.6, 2.4), cMat);
+    body.position.y = 1.3;
+    body.castShadow = body.receiveShadow = true;
+    cont.add(body);
+    for (let i = -2.7; i <= 2.71; i += 0.45) {
+      for (const sz of [-1, 1]) {
+        const rib = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.5, 0.06), cMat);
+        rib.position.set(i, 1.3, sz * 1.23);
+        cont.add(rib);
+      }
+    }
+    cont.position.set(25, 0, 9.8);
+    this.root.add(cont);
+    W.createCollider(RAPIER.ColliderDesc.cuboid(3, 1.3, 1.2).setTranslation(25, 1.3, 9.8));
+    this.containers.push(new THREE.Vector3(25, 1.3, 9.8));
+    this.entities.push({ name: 'Контейнер', type: 'железо, отзывается на звук', obj: cont, info: () => [['размер', '6 × 2,4 × 2,6 м'], ['звук', 'гудит от громкого звука рядом']] });
 
     // парк: стол для пинг-понга и деревья
     this.pingpong = new PingPong(this.root, phys, PARK_TABLE, seed);

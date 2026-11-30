@@ -7,7 +7,17 @@ import { jenkins } from './hash';
 export type PlaceRow = { имя: string; x: number; z: number; курс: number };
 export type PedRow = { имя: string; рост: number; модель: string };
 
-export type TableName = 'машины' | 'места' | 'люди' | 'движок';
+/** кто живёт в мире (этап 5): звуковой цех проверяет эту таблицу перед каждым звуком фона */
+export type LifeRow = { имя: string; звучит: string };
+export const LIFE_CATALOG: LifeRow[] = [
+  { имя: 'птицы', звучит: 'песня' },
+  { имя: 'сверчки', звучит: 'стрекот' },
+  { имя: 'совы', звучит: 'уханье' },
+  { имя: 'собаки', звучит: 'лай' },
+];
+export type Weather = { время: 'день' | 'ночь'; дождь: 'нет' | 'да' };
+
+export type TableName = 'машины' | 'места' | 'люди' | 'движок' | 'мир';
 
 export class Tables {
   машины: CarRow[] = [];
@@ -15,6 +25,8 @@ export class Tables {
   люди: PedRow[] = [];
   /** настройки самого движка */
   движок = { скорость_диска_кб: 600, ячейка_памяти_кб: 4 };
+  мир: LifeRow[] = [];
+  погода: Weather = { время: 'день', дождь: 'нет' };
   version = 0;
 
   reset() {
@@ -32,6 +44,9 @@ export class Tables {
       { имя: 'напарник', рост: 1.85, модель: 'ped_m2' },
     ];
     this.движок = { скорость_диска_кб: 600, ячейка_памяти_кб: 4 };
+    // собак в мире пока нет — их добавляют в таблицу
+    this.мир = LIFE_CATALOG.filter((r) => r.имя !== 'собаки').map((r) => ({ ...r }));
+    this.погода = { время: 'день', дождь: 'нет' };
     this.version++;
   }
 

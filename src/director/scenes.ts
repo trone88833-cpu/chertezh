@@ -6,6 +6,7 @@ import type { SceneDef } from './director';
 import { PRESETS } from '../core/commands';
 
 const P = CAM_POINTS;
+const preset = (n: string) => PRESETS.find((p) => p.name === n)!;
 const tableCenter = new THREE.Vector3(0, 1.0, 0);
 
 export const SCENES: SceneDef[] = [
@@ -170,6 +171,67 @@ export const SCENES: SceneDef[] = [
         },
       },
       { t: 1, when: (a) => a.runner.active?.cube.cmd === 'play_destruction', run: (a) => a.rig.goTo(P.showroom, 1.2) },
+    ],
+  },
+  {
+    id: 's5-zones',
+    title: 'Этап 5 · Звуковые зоны',
+    stage: 5,
+    duration: 24,
+    world: 'quarter',
+    setup: (a) => (a.shell.setTab('sound'), a.selectSoundProgram('зоны'), a.setSoundLayer(true), a.rig.cut(P.yards)),
+    cues: [
+      { t: 3, run: (a) => a.rig.goTo(P.street, 7) },
+      { t: 13, run: (a) => a.rig.goTo(P.park, 7) },
+    ],
+  },
+  {
+    id: 's5-dog',
+    title: 'Этап 5 · Собака в таблице мира',
+    stage: 5,
+    duration: 24,
+    world: 'quarter',
+    setup: (a) => (a.shell.setTab('sound'), a.selectSoundProgram('зоны'), a.showTable('мир'), a.setSoundLayer(true), a.rig.cut(P.yards)),
+    cues: [{ t: 11, run: (a) => a.addLife('собаки') }],
+  },
+  {
+    id: 's5-clap',
+    title: 'Этап 5 · Хлопок: мир отвечает',
+    stage: 5,
+    duration: 16,
+    world: 'quarter',
+    setup: (a) => (a.shell.setTab('sound'), a.selectSoundProgram('зоны'), a.setSoundLayer(true), a.rig.cut(P.container)),
+    cues: [{ t: 5, run: (a) => a.runScript(preset('Хлопок').name, preset('Хлопок').cubes) }],
+  },
+  {
+    id: 's5-radio',
+    title: 'Этап 5 · Музыка из дорожек → радио под разговор',
+    stage: 5,
+    duration: 58,
+    world: 'quarter',
+    setup: (a) => (a.shell.setTab('sound'), a.selectSoundProgram('музыка'), a.rig.cut(P.engine)),
+    cues: [
+      { t: 0.6, run: (a) => a.runScript(preset('Звонок').name, preset('Звонок').cubes) },
+      {
+        t: 1,
+        when: (a) => a.runner.active?.cube.cmd === 'drive_to',
+        run: (a) => {
+          const car = a.findCar('седан');
+          if (car) a.rig.followTarget(() => car.root.position.clone(), new THREE.Vector3(-6, 3.2, 7), 46, 0.35);
+        },
+      },
+    ],
+  },
+  {
+    id: 's5-night',
+    title: 'Этап 5 · Ночь и дождь',
+    stage: 5,
+    duration: 24,
+    world: 'quarter',
+    setup: (a) => (a.shell.setTab('sound'), a.selectSoundProgram('зоны'), a.showTable('мир'), a.rig.cut(P.park)),
+    cues: [
+      { t: 6, run: (a) => a.setWeather('ночь', 'нет') },
+      { t: 14, run: (a) => a.setWeather('ночь', 'да') },
     ],
   },
 ];

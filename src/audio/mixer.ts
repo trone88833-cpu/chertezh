@@ -17,6 +17,7 @@ import type { HangingSign } from '../world/sign';
 import { type EngineBankId, type SoundBank } from './bank';
 import { GrainPicker, recRpm, type GrainMode } from './grains';
 import type { AudioOut, Phys } from './out';
+import type { City } from './city';
 import { BUSES, PROGRAMS, resetPrograms, resolve, type Bus, type ProgramDef, type SoundVars } from './programs';
 
 /** пересчёт очереди — каждые 15 мс времени движка */
@@ -47,6 +48,9 @@ export type Voice = {
   dist: number;
   live: boolean;
   done: boolean;
+  /** добавка к громкости, дБ: правила города, музыка, «притих после хлопка» */
+  mod: number;
+  quietUntil?: number;
 };
 
 export type EngineSound = {
@@ -62,7 +66,7 @@ export type EngineSound = {
   ph: Phys | null;
 };
 
-export type SoundRequest = { t: number; from: string; key: string; text: string; level: number; files: string[] };
+export type SoundRequest = { t: number; from: string; key: string; text: string; level: number; files: string[]; cut?: boolean };
 
 type Box = { min: THREE.Vector3; max: THREE.Vector3 };
 
@@ -87,14 +91,16 @@ export class SoundSystem implements TickSystem {
   liveCount = 0;
   mixFrames = 0;
   time = 0;
-  busDb: Record<Bus, number> = { мир: 0, машины: 0, шаги: 0, удары: 0 };
-  busTarget: Record<Bus, number> = { мир: 0, машины: 0, шаги: 0, удары: 0 };
+  busDb: Record<Bus, number> = { мир: 0, машины: 0, шаги: 0, удары: 0, музыка: 0, голоса: 0 };
+  busTarget: Record<Bus, number> = { мир: 0, машины: 0, шаги: 0, удары: 0, музыка: 0, голоса: 0 };
   scene: string | null = null;
   portalOpen = false;
   blockers: Box[] = [];
   showroom: Box | null = null;
   readonly listener = { pos: new THREE.Vector3(0, 1.7, 10), right: new THREE.Vector3(1, 0, 0) };
   out: AudioOut | null = null;
+  /** город (этап 5): зоны, правила, музыка */
+  city: City | null = null;
   speed = 1;
   /** слушать одну шину (проверка сведения) */
   solo: Bus | null = null;
@@ -129,6 +135,7 @@ export class SoundSystem implements TickSystem {
     this.scene = null;
     this.portalOpen = false;
     this.kinetic = null;
+    this.city = null;
     this.blockers = [];
     this.showroom = null;
     for (const b of BUSES) this.busDb[b] = this.busTarget[b] = 0;
@@ -139,7 +146,7 @@ export class SoundSystem implements TickSystem {
   private newVoice(key: string, file: string, o: { granular: boolean; loop: boolean; gainDb: number; rate: number }, pos: THREE.Vector3, room: Room, from: string, t0: number): Voice {
     const prog = PROGRAMS[key];
     const dur = o.granular ? Infinity : this.bank.dur(file) / o.rate;
-    const v: Voice = { id: this.nextId++, key, prog, file, granular: o.granular, loop: o.loop, t0, dur, gainDb: o.gainDb, rate: o.rate, pos, room, from, level: -120, att: 0, dist: 0, live: false, done: false };
+    const v: Voice = { id: this.nextId++, key, prog, file, granular: o.granular, loop: o.loop, t0, dur, gainDb: o.gainDb, rate: o.rate, pos, room, from, level: -120, att: 0, dist: 0, live: false, done: false, mod: 0 };
     this.voices.push(v);
     return v;
   }
@@ -153,6 +160,37 @@ export class SoundSystem implements TickSystem {
     }
   }
 
+  /** петли программы с переменными; sync — все с одного места (дорожки музыки) */
+  addLoopVoices(key: string, pos: THREE.Vector3, vars: SoundVars, from: string, sync = false): Voice[] {
+    const trace = new Set<string>();
+    const out: Voice[] = [];
+    for (const r of resolve(PROGRAMS[key].root, vars, this.rng, trace)) {
+      const dur = this.bank.dur(r.file) / r.rate;
+      out.push(this.newVoice(key, r.file, r, pos, 'улица', from, sync ? this.time : this.time - this.rng.next() * dur));
+    }
+    this.traces.set(key, trace);
+    return out;
+  }
+
+  /** убрать заявку (звук кончился по правилам) */
+  removeVoice(v: Voice) {
+    v.done = true;
+    this.voices = this.voices.filter((x) => x !== v);
+    this.sorted = this.sorted.filter((x) => x !== v);
+    const ph = this.phys.get(v.id);
+    if (ph) {
+      this.out?.stop(ph);
+      this.phys.delete(v.id);
+    }
+  }
+
+  /** заявка отсечена проверкой (например, в мире нет того, кто так звучит) */
+  reject(key: string, from: string, why: string) {
+    this.requests.unshift({ t: this.time, from, key, text: 'отсечена: ' + why, level: -120, files: [], cut: true });
+    this.requests.length = Math.min(this.requests.length, 80);
+    this.e?.emit({ type: 'pulse', from: 'tables', to: 'sound', kind: 'error', dur: 0.4 });
+  }
+
   addBird(pos: THREE.Vector3) {
     this.birds.push({ pos, next: this.time + this.rng.range(0, 25) });
   }
@@ -161,18 +199,19 @@ export class SoundSystem implements TickSystem {
    * Заявка «сыграй меня» от мира: программа проходит свои детали и решает, какие записи играть.
    * ws — откуда пришла заявка (для окна «Системы»).
    */
-  play(key: string, pos: THREE.Vector3, vars: SoundVars, from: string, ws: WorkshopId | null, log = true): Voice[] {
+  play(key: string, pos: THREE.Vector3, vars: SoundVars, from: string, ws: WorkshopId | null, log = true, follow = false): Voice[] {
     const prog = PROGRAMS[key];
     const trace = new Set<string>();
     const res = resolve(prog.root, vars, this.rng, trace);
     this.traces.set(key, trace);
-    const vs = res.map((r) => this.newVoice(key, r.file, r, pos.clone(), 'улица', from, this.time));
+    const vs = res.map((r) => this.newVoice(key, r.file, r, follow ? pos : pos.clone(), 'улица', from, this.time));
     if (ws && this.e) this.e.emit({ type: 'pulse', from: ws, to: 'sound', kind: 'routine', dur: 0.32 });
     if (log) {
-      const lvl = vs.length ? Math.max(...vs.map((v) => this.levelOf(v, this.time))) : -120;
+      // в списке заявок — громкость в самый громкий момент записи (у разговора начало может быть тишиной)
+      const lvl = vs.length ? Math.max(...vs.map((v) => this.levelOf(v, this.time) - this.bank.peakDb(v.file, 0) + this.bank.maxDb(v.file))) : -120;
       const det = key === 'шаги' ? `${vars.поверхность}, ${vars.бежит ? 'бежит (+6 дБ)' : 'идёт'}` : key === 'вывеска' ? `качание ${Number(vars.качание).toFixed(2).replace('.', ',')} рад/с` : key.startsWith('мяч') ? `удар ${Number(vars.скорость ?? 0).toFixed(1).replace('.', ',')} м/с` : '';
       this.requests.unshift({ t: this.time, from, key, text: det, level: lvl, files: res.map((r) => r.file) });
-      this.requests.length = Math.min(this.requests.length, 30);
+      this.requests.length = Math.min(this.requests.length, 80);
     } else this.birdCalls++;
     return vs;
   }
@@ -252,8 +291,13 @@ export class SoundSystem implements TickSystem {
         this.play('вывеска', k.sign.hinge, { качание: Math.abs(w) }, 'вывеска (от движения)', 'physics');
       }
     }
+    this.city?.tick(e);
     for (const b of this.birds)
       if (this.time >= b.next) {
+        if (this.city && !this.city.birdOk(b)) {
+          b.next = this.time + this.rng.range(2, 8);
+          continue;
+        }
         const vs = this.play('птица', b.pos, {}, 'птица', null, false);
         b.next = this.time + (vs[0]?.dur ?? 2) + this.rng.range(8, 34);
       }
@@ -302,6 +346,11 @@ export class SoundSystem implements TickSystem {
   /** громкость заявки там, где стоит слушатель, дБ */
   levelOf(v: Voice, t: number): number {
     const env = v.granular ? this.bank.peakDb(v.file, 0) : this.bank.peakDb(v.file, (t - v.t0) * v.rate);
+    if (v.prog.flat) {
+      v.att = 0;
+      v.dist = 0;
+      return env + v.prog.gainDb + v.gainDb + v.mod + this.busDb[v.prog.bus];
+    }
     const d = v.pos.distanceTo(this.listener.pos);
     // дальше предела слышимости звук ещё круче затухает: он в очереди, но в колонки не пройдёт
     let att = d <= v.prog.ref ? 0 : -20 * Math.log10(d / v.prog.ref) - 0.03 * d;
@@ -309,7 +358,7 @@ export class SoundSystem implements TickSystem {
     att += this.occlusion(v);
     v.att = att;
     v.dist = d;
-    return env + v.prog.gainDb + v.gainDb + att + this.busDb[v.prog.bus];
+    return env + v.prog.gainDb + v.gainDb + v.mod + att + this.busDb[v.prog.bus];
   }
 
   private occlusion(v: Voice): number {
@@ -356,10 +405,10 @@ export class SoundSystem implements TickSystem {
     }
     const L = this.listener;
     const dir = new THREE.Vector3();
-    const panOf = (v: Voice) => (v.dist < 0.5 ? 0 : Math.max(-1, Math.min(1, dir.copy(v.pos).sub(L.pos).normalize().dot(L.right))) * 0.85);
+    const panOf = (v: Voice) => (v.prog.flat || v.dist < 0.5 ? 0 : Math.max(-1, Math.min(1, dir.copy(v.pos).sub(L.pos).normalize().dot(L.right))) * 0.85);
     for (const v of this.sorted) {
       if (!v.live || v.granular) continue;
-      const g = db2lin(v.prog.gainDb + v.gainDb + v.att);
+      const g = db2lin(v.prog.gainDb + v.gainDb + v.mod + v.att);
       const ph = this.phys.get(v.id);
       if (ph) o.update(ph, g, panOf(v), v.rate * this.speed);
       else {

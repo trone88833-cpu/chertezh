@@ -9,6 +9,7 @@ import type { AnimSystem } from './animsys';
 import type { Car } from '../world/car';
 import type { MissionActors } from '../world/mission';
 import type { SoundSystem } from '../audio/mixer';
+import { MUSIC_EVENTS } from '../audio/city';
 
 /** Что нужно миссии от мира, кроме общего. */
 export interface MissionWorld extends GameWorld {
@@ -43,6 +44,13 @@ function* load(c: CmdCtx, file: string, cube: Cube): CmdGen {
   if (!M.loader.request(c.e, file)) return;
   let polls = 0;
   while (!M.loader.isLoaded(file)) {
+    // загрузчик отказал (например, не хватило памяти) — ждать нечего
+    if (!M.loader.queue.some((q) => q.file.name === file)) {
+      c.log(`Скрипт: «${file}» не загрузится — загрузчик отказал`, 'err', 'script');
+      cube.status = 'fail';
+      cube.note = '';
+      return;
+    }
     polls++;
     cube.note = `ждёт загрузку «${file}» · ${Math.round(M.loader.progress(file) * 100)} % · спросил ${polls} раз`;
     c.e.emit({ type: 'pulse', from: 'script', to: 'exec', kind: 'routine', dur: 0.25 });
@@ -79,6 +87,7 @@ Object.assign(COMMANDS, {
       yield* c.send('script', 'exec');
       yield* c.hash(a.поза);
       yield* load(c, 'pose_tense_driver.clip', cube);
+      if (cube.status === 'fail') return;
       c.log(`Анимация: поза «${a.поза}» готова — 13 костей, 120 кадров`, 'ok', 'anim');
     },
   },
@@ -129,6 +138,7 @@ Object.assign(COMMANDS, {
       yield* c.send('script', 'exec');
       yield* c.hash(a.предмет, a.кость);
       yield* load(c, 'pistol.mdl', cube);
+      if (cube.status === 'fail') return;
       yield* c.send('exec', 'anim');
       M.givePistol();
       const h = jenkins('handR');
@@ -155,6 +165,7 @@ Object.assign(COMMANDS, {
         return;
       }
       yield* load(c, 'engine_angry.grains', cube);
+      if (cube.status === 'fail') return;
       S.setEngineBank(car, 'engine_angry');
       c.log(`Звук: у «${a.машина}» теперь злой мотор — другая запись, нарезанная на зёрна`, 'ok', 'sound');
     },
@@ -211,6 +222,7 @@ Object.assign(COMMANDS, {
       yield* c.send('script', 'exec');
       yield* c.hash(a.что);
       yield* load(c, 'showroom_window.rec', cube);
+      if (cube.status === 'fail') return;
       yield* c.send('exec', 'anim');
       if (M.playGlass()) c.log(`Анимация: проигрываю запись «${a.что}» — осколки летят по заранее записанным кадрам, физика их не считает`, 'ok', 'anim');
       else c.log('Витрина уже разбита', 'warn', 'anim');
@@ -301,3 +313,88 @@ PRESETS.push({
     { cmd: 'drive_to', args: { машина: 'седан', место: 'стоянка' } },
   ],
 });
+
+// ───────── этап 5: музыка из дорожек, звонок, хлопок ─────────
+Object.assign(COMMANDS, {
+  music_event: {
+    id: 'music_event',
+    title: 'Музыка: событие',
+    stage: 5,
+    ws: 'sound',
+    native: 'музыку миссии переключают событиями («начало», «погоня»), а дорожки движок сводит сам',
+    args: [{ key: 'событие', label: 'событие', options: () => Object.keys(MUSIC_EVENTS) }],
+    *run(c: CmdCtx, a: Record<string, string>, cube: Cube) {
+      if (!(yield* soundOrder(c, `музыка «${a.событие}»`, cube)) || !S?.city) return;
+      yield* c.hash(a.событие);
+      // сначала «подготовь» (дорожки в память), потом «запусти»
+      yield* load(c, 'music_mission.snd', cube);
+      if (cube.status === 'fail') return;
+      S.city.trigger(a.событие);
+      const on = MUSIC_EVENTS[a.событие] ?? [];
+      c.log(`Музыка: событие «${a.событие}» — звучат ${on.length} дорожки из 6`, 'ok', 'sound');
+    },
+  },
+  phone_call: {
+    id: 'phone_call',
+    title: 'Звонок: телефон и разговор',
+    stage: 5,
+    ws: 'sound',
+    native: 'разговор запускают, и он идёт сам — скрипт не ждёт его конца',
+    args: [{ key: 'кому', label: 'кому', options: () => ['напарник'] }],
+    *run(c: CmdCtx, a: Record<string, string>, cube: Cube) {
+      if (!(yield* soundOrder(c, `звонок ${a.кому}`, cube)) || !S?.city) return;
+      yield* load(c, 'voices.snd', cube);
+      if (cube.status === 'fail') return;
+      // пока звонит телефон, цех подгружает радио — им подменят музыку под разговор
+      M.loader.request(c.e, 'radio.snd');
+      const car = M.findCar('седан');
+      S.city.call(car ? car.root.position : new THREE.Vector3(-13, 1.2, 4));
+      c.log('Звук: у напарника звонит телефон, следом разговор. Под него музыку приглушат и подменят радио', 'ok', 'sound');
+    },
+  },
+  wait_talk: {
+    id: 'wait_talk',
+    title: 'Жди конца разговора',
+    stage: 5,
+    ws: 'script',
+    native: 'скрипт ждёт по кадру, пока разговор не закончится',
+    args: [],
+    *run(c: CmdCtx, _a: Record<string, string>, cube: Cube) {
+      yield* c.send('script', 'exec');
+      while (S?.city?.talking()) {
+        const left = S.city.speechUntil - S.time;
+        cube.note = left > 0 ? `разговор · ещё ${Math.ceil(left)} с` : 'звонит телефон…';
+        yield WAIT;
+      }
+      cube.note = '';
+      c.log('Разговор закончился — музыка вернулась на свою громкость, но это уже радио', 'ok', 'sound');
+    },
+  },
+  clap: {
+    id: 'clap',
+    title: 'Хлопни (громкий звук)',
+    stage: 5,
+    ws: 'sound',
+    native: 'на громкий звук мир отвечает сам — птицы взлетают, насекомые затихают, железо гудит',
+    args: [{ key: 'где', label: 'где', options: () => ['у контейнера', 'в парке'] }],
+    *run(c: CmdCtx, a: Record<string, string>, cube: Cube) {
+      if (!(yield* soundOrder(c, `хлопок ${a.где}`, cube)) || !S?.city) return;
+      S.city.loud(a.где === 'у контейнера' ? new THREE.Vector3(19.5, 1.4, 8.2) : new THREE.Vector3(-8, 1.4, 10.5), a.где);
+    },
+  },
+});
+
+PRESETS.push({
+  name: 'Звонок',
+  stage: 5,
+  cubes: [
+    { cmd: 'seat_peds', args: { за_руль: 'водитель', назад: 'напарник', машина: 'седан' } },
+    { cmd: 'music_event', args: { событие: 'начало' } },
+    { cmd: 'wait', args: { секунд: '5' } },
+    { cmd: 'music_event', args: { событие: 'погоня' } },
+    { cmd: 'phone_call', args: { кому: 'напарник' } },
+    { cmd: 'drive_to', args: { машина: 'седан', место: 'у салона' } },
+    { cmd: 'wait_talk', args: {} },
+  ],
+});
+PRESETS.push({ name: 'Хлопок', stage: 5, cubes: [{ cmd: 'clap', args: { где: 'у контейнера' } }] });

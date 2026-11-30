@@ -42,6 +42,9 @@ import { SoundPoints } from './viz/soundpoints';
 import { Walker, WALK_PATH } from './world/walker';
 import { HangingSign } from './world/sign';
 import { fileBytes } from './core/streaming';
+import { City, quarterZones } from './audio/city';
+import { SoundZones } from './viz/soundzones';
+import { LIFE_CATALOG } from './core/data';
 
 /** Цех «Кадр» в такте: готовит список того, что видно (настоящая работа, её время идёт в профайлер). */
 class RenderPrep implements TickSystem {
@@ -111,6 +114,7 @@ export class App implements GameWorld, MissionWorld {
   out: AudioOut | null = null;
   private soundView: SoundView | null = null;
   private soundPts!: SoundPoints;
+  private soundZones!: SoundZones;
   private soundChip: HTMLButtonElement | null = null;
   private audioChip: HTMLButtonElement | null = null;
   walker: Walker | null = null;
@@ -129,6 +133,7 @@ export class App implements GameWorld, MissionWorld {
     this.renderPrep = new RenderPrep(this.view.scene);
     this.level = new Level(this.view.scene);
     this.soundPts = new SoundPoints(this.view.scene);
+    this.soundZones = new SoundZones(this.view.scene);
     this.systems = new SystemsView(this.shell.dock.systems, this.engine, (id) => this.nodeInfo(id));
     this.profiler = new ProfilerView(this.shell.dock.profiler, this.engine);
     this.console = new ConsoleView(this.shell.dock.console, this.engine);
@@ -138,7 +143,9 @@ export class App implements GameWorld, MissionWorld {
     this.tables.reset();
     this.engine.on((ev) => {
       if (ev.type === 'custom' && ev.name === 'tableHit' && this.tablesPanel) {
-        const d = ev.data as { table: 'машины' | 'места'; index: number };
+        const d = ev.data as { table: 'машины' | 'места' | 'мир'; index: number; soft?: boolean };
+        // «мягкая» подсветка (проверки звукового цеха) не переключает вкладку таблиц
+        if (d.soft && this.tablesPanel.tab !== d.table) return;
         this.tablesPanel.tab = d.table;
         this.tablesPanel.hit = { table: d.table, index: d.index, at: performance.now() };
       }
@@ -199,6 +206,11 @@ export class App implements GameWorld, MissionWorld {
     // звук (этап 4): размеры — настоящие размеры записей
     const B = this.bank;
     const env = Object.keys(B.env);
+    // этап 5: город, музыка, радио, голоса
+    this.disk.add({ name: 'city.snd', kind: 'звуки города', sys: 0, gfx: 0, snd: B.sizeOf(env.filter((n) => /^(dog|owl|rain|water|clap|container)/.test(n))) });
+    this.disk.add({ name: 'music_mission.snd', kind: 'музыка: 6 дорожек', sys: 0, gfx: 0, snd: B.sizeOf(env.filter((n) => n.startsWith('mus_'))) });
+    this.disk.add({ name: 'radio.snd', kind: 'радио', sys: 0, gfx: 0, snd: B.sizeOf(['radio_loop']) });
+    this.disk.add({ name: 'voices.snd', kind: 'звонок и разговор', sys: 0, gfx: 0, snd: B.sizeOf(['phone_ring', 'talk']) });
     const amb = env.filter((n) => /^(bird|cricket|leaves|ac_hum|traffic)/.test(n));
     const hits = env.filter((n) => /^(step|glass|metal|ball|creak)/.test(n));
     this.disk.add({ name: 'quarter_ambience.snd', kind: 'звуки квартала', sys: 0, gfx: 0, snd: B.sizeOf(amb) });
@@ -254,6 +266,7 @@ export class App implements GameWorld, MissionWorld {
       this.engine.tempo = 'commands';
       this.ensureStagePanels();
       this.scriptPanel!.setStage(stage);
+      this.tablesPanel!.setStage(stage);
     } else this.clearStagePanels();
     if (stage >= 3 && kind === 'quarter') this.setupMission();
     if (stage >= 4 && kind === 'quarter') this.setupSound(seed);
@@ -262,6 +275,9 @@ export class App implements GameWorld, MissionWorld {
       this.ensureSoundPanel();
     } else this.clearSoundPanel();
     this.setSoundLayer(stage >= 4);
+    this.soundView?.setStage(stage);
+    if (stage >= 5 && kind === 'quarter') this.setupCity(seed);
+    else this.soundZones.clear();
     this.rig.t = 0;
     this.outliner.select(null);
     this.console.clear();
@@ -290,6 +306,11 @@ export class App implements GameWorld, MissionWorld {
       this.scriptPanel.onReset = () => this.load(this.engine.stage, this.defaultLevel(this.engine.stage), 'live');
       this.tablesPanel = new TablesPanel(this.shell.right.tables, this.tables);
       this.tablesPanel.onChange = (t, row, key) => {
+        if (t === 'мир') {
+          const P = this.tables.погода;
+          this.console.add(key === 'время' || key === 'дождь' ? `Таблица «мир»: время — ${P.время}, дождь — ${P.дождь}. Правила звуковых зон переключились` : `Таблица «мир»: ${key === 'добавить' ? 'добавлены' : 'убраны'} — теперь в мире: ${this.tables.мир.map((r) => r.имя).join(', ')}`, 'warn');
+          return;
+        }
         const r = (this.tables as unknown as Record<string, Record<string, unknown>[]>)[t]?.[row];
         const v = r && !Array.isArray(r) ? r[key] : (this.tables.движок as Record<string, number>)[key];
         this.console.add(`Таблица «${t}»${r && r.имя ? `, строка «${r.имя}»` : ''}: ${key} = ${v} — следующий приказ возьмёт новое значение`, 'warn');
@@ -359,6 +380,34 @@ export class App implements GameWorld, MissionWorld {
     const pp = this.level.pingpong;
     if (pp) pp.onSound = (what, pos, sp) => this.sound.play(what === 'ракетка' ? 'мяч о ракетку' : 'мяч о стол', pos, { скорость: sp }, what === 'ракетка' ? 'мяч: ракетка' : what === 'стол' ? 'мяч: стол' : 'мяч: земля', 'physics');
     this.console.add(`Звуковой цех: в квартале ${this.sound.voices.length} постоянных звуков, ${this.sound.birds.length} птиц, прохожий, вывеска на ветру. В колонки — 100 самых громких.`, 'ok');
+  }
+
+  /** Этап 5: звуковые зоны, правила, таблица мира, музыка. */
+  private setupCity(seed: string) {
+    this.loader.preload(this.engine, 'city.snd');
+    const c = new City(this.sound, this.tables, seed);
+    c.zones = quarterZones();
+    c.containers = this.level.containers;
+    this.sound.city = c;
+    this.soundZones.build(c.zones);
+    this.console.add(`Город на слух: ${c.zones.length} звуковых зон (коробки, шар, линии), правила день/ночь/дождь, таблица «мир» — собак в ней пока нет.`, 'ok');
+  }
+  /** добавить в таблицу мира (для сцен) */
+  addLife(name: string) {
+    const c = LIFE_CATALOG.find((x) => x.имя === name);
+    if (!c || this.tables.мир.some((r) => r.имя === name)) return;
+    this.tables.мир.push({ ...c });
+    this.tables.touch();
+    if (this.tablesPanel) this.tablesPanel.tab = 'мир';
+    this.console.add(`Таблица «мир»: добавлены ${name} — теперь в мире: ${this.tables.мир.map((r) => r.имя).join(', ')}`, 'warn');
+  }
+  setWeather(время: 'день' | 'ночь', дождь: 'нет' | 'да') {
+    this.tables.погода = { время, дождь };
+    this.tables.touch();
+    this.console.add(`Таблица «мир»: время — ${время}, дождь — ${дождь}. Правила звуковых зон переключились`, 'warn');
+  }
+  showTable(t: 'машины' | 'места' | 'люди' | 'мир' | 'движок') {
+    if (this.tablesPanel) this.tablesPanel.tab = t;
   }
 
   private ensureSoundPanel() {
@@ -666,6 +715,9 @@ export class App implements GameWorld, MissionWorld {
     this.sound.listener.pos.copy(this.view.camera.position);
     this.sound.listener.right.set(1, 0, 0).applyQuaternion(this.view.camera.quaternion);
     e.advance(engineDt);
+    const P = this.tables.погода;
+    this.view.setWeather(e.stage >= 5 && P.время === 'ночь', e.stage >= 5 && P.дождь === 'да');
+    this.view.updateRain(e.vt);
     this.out?.setRunning(engineDt > 0 && !e.midTick && e.stage >= 4 && !this.recording);
     this.physics.sync(e.alpha);
     this.level.pingpong?.animate(e.vt, engineDt, (e.tickNo + e.alpha) * TICK);
@@ -695,7 +747,10 @@ export class App implements GameWorld, MissionWorld {
     this.streamView?.draw();
     this.soundView?.draw();
     this.outliner.render(this.level.entities);
-    if (this.view.layers.sound) this.soundPts.update(e.stage >= 4 ? this.sound : null);
+    if (this.view.layers.sound) {
+      this.soundPts.update(e.stage >= 4 ? this.sound : null);
+      this.soundZones.update(this.view.camera.position);
+    }
     this.shell.vpInfo.textContent = `Перспектива · Освещение: солнце и небо\nкадр ${num(renderMs)} мс · ${Math.round(e.stats.fps())} к/с · ${this.lastCalls} команд · ${this.lastTris.toLocaleString('ru-RU')} треуг.`;
   }
 

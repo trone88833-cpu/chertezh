@@ -28,9 +28,9 @@ export type MemBlock = { file: string; pool: Pool; start: number; cells: number;
 
 export class Memory {
   readonly cells = 128;
-  /** у звука своя память: 2 МБ, ячейки те же */
+  /** у звука своя память: 5 МБ, ячейки те же */
   cellsOf(pool: Pool) {
-    return pool === 'snd' ? 512 : this.cells;
+    return pool === 'snd' ? 1280 : this.cells;
   }
   blocks: MemBlock[] = [];
   constructor(private tables: Tables) {}

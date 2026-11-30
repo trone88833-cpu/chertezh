@@ -1,11 +1,11 @@
 // Панель «Таблицы»: данные игры, которые можно менять прямо в редакторе. У каждой строки видно
 // число её имени — по нему движок и ищет строку. Последняя найденная строка подсвечена.
-import type { Tables, TableName } from '../core/data';
+import { LIFE_CATALOG, type Tables, type TableName } from '../core/data';
 import { groupDigits, jenkins } from '../core/hash';
 import { button, h } from './dom';
 
 type Col = { key: string; label: string; type: 'text' | 'number' | 'color' | 'ro'; step?: number };
-const COLS: Record<Exclude<TableName, 'движок'>, Col[]> = {
+const COLS: Record<Exclude<TableName, 'движок' | 'мир'>, Col[]> = {
   машины: [
     { key: 'имя', label: 'имя', type: 'ro' },
     { key: 'масса', label: 'масса, кг', type: 'number', step: 100 },
@@ -45,7 +45,7 @@ export class TablesPanel {
     this.tabsEl = h('div', 'tt-tabs');
     this.body = h('div', 'tt-body');
     parent.append(this.tabsEl, this.body);
-    for (const t of ['машины', 'места', 'люди', 'движок'] as TableName[]) {
+    for (const t of ['машины', 'места', 'люди', 'мир', 'движок'] as TableName[]) {
       const b = button(t, '', 'tt-tab');
       b.onclick = () => {
         this.tab = t;
@@ -53,6 +53,72 @@ export class TablesPanel {
       };
       this.tabsEl.appendChild(b);
     }
+  }
+
+  /** этап 5: погода и кто живёт в мире */
+  private renderWorld() {
+    const T = this.tables;
+    const w = T.погода;
+    const sel = (label: string, key: 'время' | 'дождь', opts: string[]) => {
+      const r = h('div', 'prop');
+      r.appendChild(h('span', 'k', label));
+      const s = h('select', 'ti') as HTMLSelectElement;
+      for (const o of opts) s.appendChild(new Option(o, o));
+      s.value = w[key];
+      s.onchange = () => {
+        (w as Record<string, string>)[key] = s.value;
+        T.touch();
+        this.onChange?.('мир', -1, key);
+      };
+      r.appendChild(s);
+      this.body.appendChild(r);
+    };
+    sel('время суток', 'время', ['день', 'ночь']);
+    sel('дождь', 'дождь', ['нет', 'да']);
+    this.body.appendChild(h('div', 'tt-note', 'Кто живёт в мире. Перед каждым звуком фона цех ищет здесь того, кто так звучит.'));
+    const hitOn = this.hit && performance.now() - this.hit.at < 2500 && this.hit.table === 'мир' ? this.hit : null;
+    const table = h('table', 'tt');
+    const head = h('tr');
+    for (const c of ['число имени', 'кто', 'звучит', '']) head.appendChild(h('th', '', c));
+    table.appendChild(head);
+    T.мир.forEach((row, i) => {
+      const tr = h('tr', hitOn && hitOn.index === i ? 'hit' : '');
+      tr.appendChild(h('td', 'hash', groupDigits(jenkins(row.имя))));
+      tr.appendChild(h('td', '', row.имя));
+      tr.appendChild(h('td', '', row.звучит));
+      const td = h('td');
+      const del = button('×', 'Убрать из мира', 'btn icon tiny');
+      del.onclick = () => {
+        T.мир.splice(i, 1);
+        T.touch();
+        this.onChange?.('мир', i, 'убрать');
+      };
+      td.appendChild(del);
+      tr.appendChild(td);
+      table.appendChild(tr);
+    });
+    this.body.appendChild(table);
+    const missing = LIFE_CATALOG.filter((c) => !T.мир.some((r) => r.имя === c.имя));
+    if (missing.length) {
+      const add = h('select', 'ti') as HTMLSelectElement;
+      add.appendChild(new Option('+ добавить в мир…', ''));
+      for (const m of missing) add.appendChild(new Option(m.имя, m.имя));
+      add.onchange = () => {
+        const c = LIFE_CATALOG.find((x) => x.имя === add.value);
+        if (!c) return;
+        T.мир.push({ ...c });
+        T.touch();
+        this.onChange?.('мир', T.мир.length - 1, 'добавить');
+      };
+      this.body.appendChild(add);
+    }
+  }
+
+  /** таблица «мир» появляется на этапе 5 */
+  setStage(n: number) {
+    this.tabsEl.querySelectorAll('.tt-tab').forEach((b) => ((b as HTMLElement).style.display = b.textContent === 'мир' && n < 5 ? 'none' : ''));
+    if (n < 5 && this.tab === 'мир') this.tab = 'машины';
+    this.sig = '';
   }
 
   render() {
@@ -63,6 +129,10 @@ export class TablesPanel {
     this.sig = sig;
     this.tabsEl.querySelectorAll('.tt-tab').forEach((b) => b.classList.toggle('on', b.textContent === this.tab));
     this.body.innerHTML = '';
+    if (this.tab === 'мир') {
+      this.renderWorld();
+      return;
+    }
     if (this.tab === 'движок') {
       const t = this.tables.движок;
       const rows: [keyof typeof t, string, number][] = [

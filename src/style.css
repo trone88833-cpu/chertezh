@@ -275,6 +275,17 @@ select option {
 .page.on {
   display: block;
 }
+.tt-note {
+  color: var(--dim);
+  font-size: 11px;
+  margin: 8px 0 6px;
+  line-height: 1.35;
+}
+.btn.icon.tiny {
+  width: 20px;
+  height: 18px;
+  font-size: 11px;
+}
 .snd-wrap {
   position: absolute;
   inset: 0;

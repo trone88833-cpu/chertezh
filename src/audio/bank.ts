@@ -58,6 +58,12 @@ export class SoundBank {
     return e.peak[Math.min(n - 1, Math.max(0, i))];
   }
 
+  /** самый громкий момент записи, дБ */
+  maxDb(name: string) {
+    const e = this.env[name];
+    return e ? Math.max(...e.peak) : -20;
+  }
+
   dur(name: string) {
     return this.env[name]?.dur ?? 1;
   }

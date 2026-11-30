@@ -31,6 +31,11 @@ export class View {
   pixelRatio = 1;
   /** куда смотрит камера — вокруг этой точки строим тени */
   focus = new THREE.Vector3();
+  /** откуда светит главный свет: днём солнце, ночью луна */
+  readonly lightDir = new THREE.Vector3();
+  weather = { night: false, rain: false };
+  private rainFx: THREE.LineSegments | null = null;
+  private rainSeed: Float32Array | null = null;
 
   constructor(canvas: HTMLCanvasElement, host: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
@@ -77,6 +82,7 @@ export class View {
     const phi = THREE.MathUtils.degToRad(90 - elevationDeg);
     const theta = THREE.MathUtils.degToRad(azimuthDeg);
     this.sunDir.setFromSphericalCoords(1, phi, theta);
+    this.lightDir.copy(this.sunDir);
     this.sky.material.uniforms.sunPosition.value.copy(this.sunDir);
     this.updateEnvironment();
   }
@@ -94,6 +100,67 @@ export class View {
     this.scene.environment = this.envRT.texture;
     this.scene.environmentIntensity = 0.3;
     pmrem.dispose();
+  }
+
+  /** Погода и время суток (этап 5): ночь — луна и тёмное небо, дождь — пасмурно, туман и капли. */
+  setWeather(night: boolean, rain: boolean) {
+    if (night === this.weather.night && rain === this.weather.rain) return;
+    this.weather = { night, rain };
+    const u = this.sky.material.uniforms;
+    u.turbidity.value = rain ? 12 : 2.6;
+    u.rayleigh.value = rain ? 0.6 : night ? 0.5 : 1.1;
+    this.setSun(night ? -9 : rain ? 30 : 38, 205);
+    if (night) this.lightDir.setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - 42), THREE.MathUtils.degToRad(120));
+    this.sun.color.set(night ? '#9db3ff' : '#fff0d8');
+    this.sun.intensity = night ? (rain ? 0.5 : 0.9) : rain ? 1.1 : 3.4;
+    this.hemi.color.set(night ? '#3a4d78' : rain ? '#b7c0c9' : '#c9d8f0');
+    this.hemi.groundColor.set(night ? '#0b0d12' : '#5a5044');
+    this.hemi.intensity = night ? 1.1 : rain ? 0.6 : 0.22;
+    this.scene.environmentIntensity = night ? 0.05 : rain ? 0.22 : 0.3;
+    this.renderer.toneMappingExposure = night ? 1.25 : rain ? 0.55 : 0.42;
+    this.scene.fog = rain ? new THREE.Fog(night ? '#0b0f16' : '#8e979f', 25, 190) : night ? new THREE.Fog('#05070b', 60, 320) : null;
+    if (rain && !this.rainFx) this.makeRain();
+    if (this.rainFx) this.rainFx.visible = rain;
+  }
+
+  private makeRain() {
+    const N = 5000;
+    const pos = new Float32Array(N * 6);
+    const seed = new Float32Array(N * 3);
+    for (let i = 0; i < N; i++) {
+      seed[i * 3] = Math.random() * 60 - 30;
+      seed[i * 3 + 1] = Math.random() * 30;
+      seed[i * 3 + 2] = Math.random() * 60 - 30;
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const m = new THREE.LineBasicMaterial({ color: '#c3ccd6', transparent: true, opacity: 0.35, depthWrite: false });
+    this.rainFx = new THREE.LineSegments(g, m);
+    this.rainFx.frustumCulled = false;
+    this.rainSeed = seed;
+    this.scene.add(this.rainFx);
+  }
+
+  /** капли падают вокруг камеры (только картинка) */
+  updateRain(t: number) {
+    const r = this.rainFx;
+    if (!r || !r.visible || !this.rainSeed) return;
+    const s = this.rainSeed;
+    const p = (r.geometry.attributes.position as THREE.BufferAttribute).array as Float32Array;
+    const c = this.camera.position;
+    const n = s.length / 3;
+    for (let i = 0; i < n; i++) {
+      const x = c.x + s[i * 3],
+        z = c.z + s[i * 3 + 2];
+      const y = Math.max(0, c.y - 8) + ((((s[i * 3 + 1] - t * 9) % 30) + 30) % 30);
+      p[i * 6] = x;
+      p[i * 6 + 1] = y;
+      p[i * 6 + 2] = z;
+      p[i * 6 + 3] = x + 0.03;
+      p[i * 6 + 4] = y + 0.45;
+      p[i * 6 + 5] = z;
+    }
+    r.geometry.attributes.position.needsUpdate = true;
   }
 
   resize(w: number, h: number, pixelRatio: number) {
@@ -130,7 +197,7 @@ export class View {
   render(): number {
     // тени строим вокруг точки, куда смотрит камера
     this.sun.target.position.copy(this.focus);
-    this.sun.position.copy(this.focus).addScaledVector(this.sunDir, 80);
+    this.sun.position.copy(this.focus).addScaledVector(this.lightDir, 80);
     const gl = this.renderer.getContext();
     gl.finish();
     this.renderer.info.reset();

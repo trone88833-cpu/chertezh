@@ -31,7 +31,7 @@
 ## Звук и музыка
 
 Все записи взяты из открытого доступа со свободной лицензией. Обработаны нашими программами
-(`tools/engine-grains.py`, `tools/sound-build.py`): моно, нарезка, громкость. Обработанные записи
+(`tools/engine-grains.py`, `tools/sound-build.py`, `tools/sound-build5.py`): моно, нарезка, громкость. Обработанные записи
 под CC BY-SA распространяются на тех же условиях (CC BY-SA), с указанием автора.
 
 | Файл в движке | Что это | Источник | Автор | Лицензия |
@@ -42,6 +42,16 @@
 | `snd/bird_*` | песня певчей овсянки (воробей) | Wikimedia Commons, «Melospiza melodia - Song Sparrow» XC99569 и XC129258 (xeno-canto) | Jonathon Jongsma | CC BY-SA 3.0 |
 | `snd/cricket_loop` | сверчок | Wikimedia Commons, «Field cricket Gryllus pennsylvanicus.ogg» | Thatcher | CC BY-SA 3.0 |
 | `snd/creak_*`, `ac_hum_loop`, `leaves_loop`, `traffic_far_loop` | скрип, гул кондиционера, листва, дальний поток | синтез нашей программой | — | наше |
+| `snd/dog_0…5` | лай собаки рядом (этап 5) | Wikimedia Commons, «Barking of a dog.ogg», «Barking of a dog 2.ogg» | Amada44 | CC BY-SA 3.0 |
+| `snd/dog_far_*` | лай во дворах | Wikimedia Commons, «Barking dog in Rome.ogg» | Nicholas Gemini | CC BY-SA 3.0 |
+| `snd/owl_*` | сова ночью | Wikimedia Commons, «Strix aluco male.oga» | Vianney Bajart | CC BY-SA 4.0 |
+| `snd/rain_loop` | дождь | Wikimedia Commons, «Rain (1).ogg» | ezwa | общественное достояние |
+| `snd/water_loop` | вода в водосточной трубе | Wikimedia Commons, «Brook sound.ogg» | TwoWings | CC BY 3.0 |
+| `snd/phone_ring` | звонок телефона | Wikimedia Commons, «Model 500 Telephone British ring.ogg» | CianMcCann | CC BY-SA 3.0 |
+| `snd/talk` | разговор манекенов: А. П. Чехов, «Предложение», чтение по ролям, кусок 1:16–1:55 | LibriVox (archive.org, predlozhenie_1404_librivox) | читают Mark Chulsky, tovarisch, Anastasiia Solokha, Luiza Karimova | общественное достояние |
+| `snd/mus_*` | музыка миссии: 6 дорожек в одной тональности | OpenGameArt, «Tension Based Loops (6 loops + Full Mix)» | VividReality | CC BY 3.0 |
+| `snd/radio_loop` | радио: кусок 0:20–1:35 | OpenGameArt, «Midnight Cruiser» | Zane Little Music | CC0 |
+| `snd/clap`, `container_*` | хлопок, гул железного контейнера | синтез нашей программой (`tools/sound-build5.py`) | — | наше |
 
 Скачаны, но не используются: записи моторов Kia Ceed, Nissan Juke, Chevrolet Chevelle, Audi S8
 (Wikimedia Commons, CC BY 3.0) — в них фоновая музыка или шум; Chrysler 225 Slant Six (CC BY-SA 4.0).

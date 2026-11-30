@@ -9,6 +9,7 @@ import type { SoundSystem, EngineSound } from '../audio/mixer';
 import { MAX_LIVE } from '../audio/mixer';
 import { CAT_COLORS, NODE_KINDS, PROGRAMS, nodeText, type Cat, type SNode } from '../audio/programs';
 import { FitCanvas, button, h, num } from './dom';
+import { STEM_NAMES, type Zone } from '../audio/city';
 
 const PICK: [string, string][] = [
   ['шаги', 'Шаги'],
@@ -18,7 +19,11 @@ const PICK: [string, string][] = [
   ['витрина', 'Витрина'],
   ['птица', 'Птица'],
   ['сверчок', 'Сверчок'],
+  ['зоны', 'Зоны и правила'],
+  ['музыка', 'Музыка'],
 ];
+/** вкладки этапа 5 */
+const STAGE5 = ['зоны', 'музыка'];
 
 const KIND_COLORS: Record<SNode['t'], string> = {
   запись: '#8fa3c7',
@@ -50,7 +55,7 @@ export class SoundView {
     this.bar = h('div', 'snd-bar');
     this.bar.appendChild(h('span', 'lbl', 'Программа звука:'));
     for (const [k, t] of PICK) {
-      const b = button(t, PROGRAMS[k].name, 'chip' + (k === this.prog ? ' on' : ''));
+      const b = button(t, PROGRAMS[k]?.name ?? t, 'chip' + (k === this.prog ? ' on' : ''));
       b.onclick = () => this.select(k);
       this.chips.set(k, b);
       this.bar.appendChild(b);
@@ -62,6 +67,12 @@ export class SoundView {
     wrap.append(this.bar, area);
     parent.appendChild(wrap);
     this.c = new FitCanvas(area);
+  }
+
+  /** вкладки зон и музыки — только с этапа 5 */
+  setStage(n: number) {
+    for (const k of STAGE5) this.chips.get(k)!.style.display = n >= 5 ? '' : 'none';
+    if (n < 5 && STAGE5.includes(this.prog)) this.select('шаги');
   }
 
   select(k: string) {
@@ -105,6 +116,8 @@ export class SoundView {
     this.drawQueue(g, 12, 8, leftW - 20, H - 14);
     sep(g, leftW, H);
     if (this.prog === 'мотор') this.drawEngine(g, leftW + 12, 8, midW - 20, H - 14, S.engines[0] ?? null);
+    else if (this.prog === 'зоны') this.drawZones(g, leftW + 12, 8, midW - 20, H - 14);
+    else if (this.prog === 'музыка') this.drawMusic(g, leftW + 12, 8, midW - 20, H - 14);
     else this.drawProgram(g, leftW + 12, 8, midW - 20, H - 14);
     sep(g, leftW + midW, H);
     this.drawRequests(g, leftW + midW + 12, 8, w - leftW - midW - 22, H - 14);
@@ -255,6 +268,87 @@ export class SoundView {
     }
   }
 
+  private drawZones(g: CanvasRenderingContext2D, x: number, y: number, w: number, hh: number) {
+    const city = this.S.city;
+    g.font = `600 12px ${FONT_UI}`;
+    g.fillStyle = UI.text;
+    g.fillText('Звуковые зоны и правила', x, y + 12);
+    if (!city) return;
+    const P = city.tables;
+    g.font = `500 11px ${FONT_UI}`;
+    g.fillStyle = UI.dim;
+    g.fillText(fit(g, `сейчас: ${P.погода.время}, дождь — ${P.погода.дождь} · зона включается, когда слушатель рядом`, w), x, y + 28);
+    let yy = y + 48;
+    const shapeRu = (z: Zone) => (z.shape.k === 'линия' ? 'линия' : z.shape.k === 'шар' ? 'шар' : 'коробка');
+    for (const z of city.zones) {
+      if (yy > y + hh - 4) break;
+      g.fillStyle = z.active ? '#ffcf5a' : UI.faint;
+      g.fillRect(x, yy - 8, 7, 7);
+      g.font = `600 11px ${FONT_UI}`;
+      g.fillStyle = z.active ? UI.text : UI.dim;
+      const head = `${z.name} · ${shapeRu(z)}`;
+      g.fillText(head, x + 12, yy);
+      g.font = `500 11px ${FONT_UI}`;
+      g.fillStyle = z.active ? UI.ok : UI.faint;
+      g.fillText(z.active ? 'включена' : 'выключена', x + 18 + g.measureText(head).width + 8, yy);
+      yy += 15;
+      const rules = z.loop ? [`звучит из ${z.shape.k === 'линия' ? 'ближайшей точки линии' : 'всей зоны'}: «${PROGRAMS[z.loop.prog].name}» (${z.loop.when})`] : z.rules.map((r) => `«${PROGRAMS[r.prog].name}» · ${r.when} · ${r.perMin} в минуту${PROGRAMS[r.prog].needs ? ` · нужны «${PROGRAMS[r.prog].needs}»` : ''}`);
+      g.fillStyle = UI.dim;
+      for (const r of rules) {
+        if (yy > y + hh - 4) break;
+        g.fillText(fit(g, r, w - 18), x + 18, yy);
+        yy += 14;
+      }
+      if (z.rules.length) {
+        g.fillStyle = z.cut ? UI.err : UI.faint;
+        g.fillText(fit(g, `сыграно ${z.played} · отсечено ${z.cut}${z.last ? ' · ' + z.last : ''}`, w - 18), x + 18, yy);
+        yy += 14;
+      }
+      yy += 5;
+    }
+  }
+
+  private drawMusic(g: CanvasRenderingContext2D, x: number, y: number, w: number, hh: number) {
+    const city = this.S.city;
+    g.font = `600 12px ${FONT_UI}`;
+    g.fillStyle = UI.text;
+    g.fillText('Музыка миссии из 6 дорожек', x, y + 12);
+    if (!city) return;
+    g.font = `500 11px ${FONT_UI}`;
+    g.fillStyle = UI.dim;
+    g.fillText(fit(g, `событие: ${city.musicEvent || 'нет'} · все дорожки идут вместе, тихие — молча`, w), x, y + 28);
+    let yy = y + 46;
+    const bw = w - 120;
+    const bar = (label: string, db: number, col: string) => {
+      g.fillStyle = UI.dim;
+      g.font = `500 11px ${FONT_UI}`;
+      g.fillText(label, x, yy + 8);
+      g.fillStyle = UI.panel2;
+      g.fillRect(x + 70, yy, bw, 9);
+      const k = db <= -60 ? 0 : (db + 60) / 60;
+      g.fillStyle = col;
+      g.fillRect(x + 70, yy, bw * k, 9);
+      g.font = `500 10px ${FONT_MONO}`;
+      g.fillStyle = k > 0 ? UI.text : UI.faint;
+      g.fillText(k > 0 ? `${Math.round(db)} дБ` : 'молча', x + 76 + bw, yy + 8);
+      yy += 16;
+    };
+    STEM_NAMES.forEach((n, i) => bar(n, city.stemDb[i], '#e36bd0'));
+    yy += 4;
+    bar('радио', city.radioDb, '#f07fae');
+    yy += 8;
+    g.font = `500 11px ${FONT_UI}`;
+    g.fillStyle = city.duck < -1 ? UI.exec : UI.dim;
+    g.fillText(fit(g, city.duck < -1 ? `идёт разговор — музыка тише на ${Math.round(-city.duck)} дБ` : 'разговора нет — музыка на своей громкости', w), x, yy + 4);
+    yy += 20;
+    g.fillStyle = UI.faint;
+    for (const l of city.log.slice(0, 4)) {
+      if (yy > y + hh) break;
+      g.fillText(fit(g, l, w), x, yy);
+      yy += 14;
+    }
+  }
+
   private drawEngine(g: CanvasRenderingContext2D, x: number, y: number, w: number, _hh: number, es: EngineSound | null) {
     g.font = `600 12px ${FONT_UI}`;
     g.fillStyle = UI.text;
@@ -331,9 +425,11 @@ export class SoundView {
     g.fillStyle = UI.text;
     const keys = this.prog === 'мяч о стол' ? ['мяч о стол', 'мяч о ракетку'] : [this.prog];
     let list = S.requests.filter((r) => keys.includes(r.key));
+    if (this.prog === 'зоны') list = S.requests.filter((r) => r.from.startsWith('зона') || r.key === 'хлопок' || r.key === 'контейнер');
+    if (this.prog === 'музыка') list = S.requests.filter((r) => r.key === 'телефон' || r.key === 'разговор');
     const all = !list.length && ['птица', 'сверчок', 'мотор'].includes(this.prog);
     if (all) list = S.requests;
-    g.fillText(fit(g, `Заявки «сыграй меня»${all ? '' : ' · ' + PROGRAMS[this.prog].name}`, w), x, y + 12);
+    g.fillText(fit(g, `Заявки «сыграй меня»${all ? '' : ' · ' + (PROGRAMS[this.prog]?.name ?? (this.prog === 'зоны' ? 'от звуковых зон' : 'звонок и разговор'))}`, w), x, y + 12);
     g.font = `500 11px ${FONT_UI}`;
     g.fillStyle = UI.dim;
     g.fillText(fit(g, `птицы спели ${S.birdCalls} раз · в списке — остальные`, w), x, y + 28);
@@ -353,11 +449,12 @@ export class SoundView {
       const hw = g.measureText(head).width;
       g.font = `500 11px ${FONT_UI}`;
       g.fillStyle = UI.dim;
-      g.fillText(fit(g, `${r.text ? r.text + ' → ' : ''}${r.files.join(' + ')}`, w - 66 - hw - 58), x + 66 + hw, yy);
+      g.fillStyle = r.cut ? UI.err : UI.dim;
+      g.fillText(fit(g, r.cut ? r.text : `${r.text ? r.text + ' → ' : ''}${r.files.join(' + ')}`, w - 66 - hw - 58), x + 66 + hw, yy);
       g.font = `500 11px ${FONT_MONO}`;
-      g.fillStyle = r.level > -60 ? UI.ok : UI.faint;
+      g.fillStyle = r.cut ? UI.err : r.level > -60 ? UI.ok : UI.faint;
       g.textAlign = 'right';
-      g.fillText(`${Math.round(r.level)} дБ`, x + w, yy);
+      g.fillText(r.cut ? '✗' : `${Math.round(r.level)} дБ`, x + w, yy);
       g.textAlign = 'left';
       yy += 17;
     }
