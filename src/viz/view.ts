@@ -9,6 +9,7 @@ export const LAYER = {
   world: 0,
   debug: 1, // отладка: тела физики, кости, точки крепления, путь
   helpers: 2, // сетка редактора, значки
+  sound: 3, // значки источников звука
 } as const;
 export type LayerName = keyof typeof LAYER;
 
@@ -23,7 +24,7 @@ export class View {
   private sky: Sky;
   private envRT: THREE.WebGLRenderTarget | null = null;
   transparent = false;
-  layers: Record<LayerName, boolean> = { world: true, debug: false, helpers: true };
+  layers: Record<LayerName, boolean> = { world: true, debug: false, helpers: true, sound: false };
   labelsOn = true;
   w = 1280;
   h = 720;

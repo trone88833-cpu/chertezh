@@ -1,12 +1,14 @@
 // Приказы миссии «Таран витрины» (этап 3): машина с двумя людьми таранит витрину автосалона — из кубиков.
-// Приказы к звуку уходят в звуковой цех, которого ещё нет, и упираются в пустоту.
+// Приказы к звуку уходят в звуковой цех: до этапа 4 его нет, и они упираются в пустоту;
+// с этапа 4 злой мотор, сцена «таран» и «окно разбито» работают.
 import * as THREE from 'three';
 import { COMMANDS, PRESETS, type GameWorld } from './commands';
 import { groupDigits, jenkins } from './hash';
-import { WAIT, type CmdCtx, type CmdGen, type Cube } from './script';
+import { WAIT, type CmdCtx, type CmdGen, type CmdYield, type Cube } from './script';
 import type { AnimSystem } from './animsys';
 import type { Car } from '../world/car';
 import type { MissionActors } from '../world/mission';
+import type { SoundSystem } from '../audio/mixer';
 
 /** Что нужно миссии от мира, кроме общего. */
 export interface MissionWorld extends GameWorld {
@@ -24,6 +26,11 @@ export interface MissionWorld extends GameWorld {
 let M: MissionWorld;
 export function bindMission(w: MissionWorld) {
   M = w;
+}
+let S: SoundSystem | null = null;
+/** звуковой цех (с этапа 4) */
+export function bindSound(s: SoundSystem) {
+  S = s;
 }
 
 /** Ждать файл в загрузчике (как в commands.ts, но для любого файла). */
@@ -45,8 +52,8 @@ function* load(c: CmdCtx, file: string, cube: Cube): CmdGen {
   c.log(`Скрипт дождался «${file}»: спрашивал «загружено?» ${polls} раз`, 'ok', 'script');
 }
 
-/** Приказ звуковому цеху. Пока цеха нет — импульс упирается в пустой блок. */
-function* soundOrder(c: CmdCtx, what: string, cube: Cube): CmdGen {
+/** Приказ звуковому цеху. Пока цеха нет — импульс упирается в пустой блок. Возвращает: есть ли цех. */
+function* soundOrder(c: CmdCtx, what: string, cube: Cube): Generator<CmdYield, boolean, unknown> {
   yield* c.send('script', 'exec');
   if (!c.e.built('sound')) {
     c.e.emit({ type: 'pulse', from: 'exec', to: 'sound', kind: 'command', dur: 0.65 });
@@ -54,9 +61,10 @@ function* soundOrder(c: CmdCtx, what: string, cube: Cube): CmdGen {
     c.e.emit({ type: 'blocked', ws: 'sound', reason: what });
     c.log(`Звук: цеха нет — «${what}» выполнить некому`, 'err', 'sound');
     cube.status = 'skip';
-    return;
+    return false;
   }
   yield* c.send('exec', 'sound');
+  return true;
 }
 
 Object.assign(COMMANDS, {
@@ -98,6 +106,12 @@ Object.assign(COMMANDS, {
       M.seatPeds(car);
       const tense = M.loader.isLoaded('pose_tense_driver.clip');
       c.log(`Анимация: водитель за рулём${tense ? ' в позе «напряжённый водитель»' : ' (поза не загружена — сидит обычно)'}, напарник сзади`, tense ? 'ok' : 'warn', 'anim');
+      if (c.e.built('sound') && S) {
+        // посадка: звуковой цех сам подгружает полную запись мотора — скрипт об этом не просит
+        c.e.emit({ type: 'pulse', from: 'anim', to: 'sound', kind: 'command', dur: 0.45 });
+        S.enterCar(car);
+        c.log(`Звук: в машину сели — подгружаю полную запись мотора «${a.машина}», пока идёт посадка`, 'info', 'sound');
+      }
     },
   },
   give_item: {
@@ -133,7 +147,16 @@ Object.assign(COMMANDS, {
       { key: 'мотор', label: 'мотор', options: () => ['злой'] },
     ],
     *run(c: CmdCtx, a: Record<string, string>, cube: Cube) {
-      yield* soundOrder(c, `мотор «${a.мотор}» для «${a.машина}»`, cube);
+      if (!(yield* soundOrder(c, `мотор «${a.мотор}» для «${a.машина}»`, cube)) || !S) return;
+      yield* c.hash(a.мотор);
+      const car = M.findCar(a.машина);
+      if (!car) {
+        cube.status = 'fail';
+        return;
+      }
+      yield* load(c, 'engine_angry.grains', cube);
+      S.setEngineBank(car, 'engine_angry');
+      c.log(`Звук: у «${a.машина}» теперь злой мотор — другая запись, нарезанная на зёрна`, 'ok', 'sound');
     },
   },
   audio_scene: {
@@ -144,7 +167,9 @@ Object.assign(COMMANDS, {
     native: 'на время эпизода включают звуковую сцену: одни шины громче, другие тише',
     args: [{ key: 'сцена', label: 'сцена', options: () => ['таран автосалона'] }],
     *run(c: CmdCtx, a: Record<string, string>, cube: Cube) {
-      yield* soundOrder(c, `звуковая сцена «${a.сцена}»`, cube);
+      if (!(yield* soundOrder(c, `звуковая сцена «${a.сцена}»`, cube)) || !S) return;
+      S.startScene(a.сцена);
+      c.log(`Звук: сцена «${a.сцена}» — фон тише на 12 дБ, моторы громче на 4 дБ`, 'ok', 'sound');
     },
   },
   drive_window: {
@@ -199,7 +224,9 @@ Object.assign(COMMANDS, {
     native: 'после разрушения звук снаружи и внутри салона слышен через пролом, а не через стекло',
     args: [{ key: 'окно', label: 'окно', options: () => ['витрина автосалона'] }],
     *run(c: CmdCtx, a: Record<string, string>, cube: Cube) {
-      yield* soundOrder(c, `проём «${a.окно}» теперь открыт`, cube);
+      if (!(yield* soundOrder(c, `проём «${a.окно}» теперь открыт`, cube)) || !S) return;
+      S.setPortal(true);
+      c.log('Звук: проём витрины открыт — звук из салона больше не глушит стекло (−22 дБ → −3 дБ)', 'ok', 'sound');
     },
   },
   shake: {
@@ -218,6 +245,36 @@ Object.assign(COMMANDS, {
   },
 });
 
+// Этап 4: проверить мотор — погазовать на месте, как звукорежиссёр на записи: от холостых до предела и обратно.
+Object.assign(COMMANDS, {
+  rev_engine: {
+    id: 'rev_engine',
+    title: 'Погазуй на месте',
+    stage: 4,
+    ws: 'physics',
+    native: 'отдельного приказа нет — это проверочный приказ нашего движка: нейтраль, обороты 0,2 → 1,0 → 0,2 за 7 с',
+    args: [{ key: 'машина', label: 'машина', options: () => M.tables.машины.map((r) => r.имя) }],
+    *run(c: CmdCtx, a: Record<string, string>, cube: Cube) {
+      yield* c.send('script', 'exec');
+      const car = M.findCar(a.машина);
+      if (!car) {
+        c.log(`Нет машины «${a.машина}» в мире`, 'err', 'script');
+        cube.status = 'fail';
+        return;
+      }
+      yield* c.send('exec', 'physics');
+      car.rev = 0;
+      c.log(`Физика: «${a.машина}» на нейтрали, газ в пол и обратно — обороты уходят в звуковой цех каждый такт`, 'info', 'physics');
+      while (car.rev !== null) {
+        cube.note = `обороты ${car.rpm.toFixed(2).replace('.', ',')} · газ ${Math.round(car.load * 100)} %`;
+        yield WAIT;
+      }
+      cube.note = '';
+      c.log(`«${a.машина}»: погазовали, снова холостые`, 'ok', 'physics');
+    },
+  },
+});
+
 PRESETS.push({
   name: 'Таран витрины',
   stage: 3,
@@ -231,5 +288,16 @@ PRESETS.push({
     { cmd: 'play_destruction', args: { что: 'витрина автосалона' } },
     { cmd: 'portal_broken', args: { окно: 'витрина автосалона' } },
     { cmd: 'shake', args: { секунд: '0,5' } },
+  ],
+});
+
+PRESETS.push({
+  name: 'Мотор',
+  stage: 4,
+  cubes: [
+    { cmd: 'seat_peds', args: { за_руль: 'водитель', назад: 'напарник', машина: 'седан' } },
+    { cmd: 'wait', args: { секунд: '2' } },
+    { cmd: 'rev_engine', args: { машина: 'седан' } },
+    { cmd: 'drive_to', args: { машина: 'седан', место: 'стоянка' } },
   ],
 });

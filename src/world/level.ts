@@ -7,6 +7,7 @@ import { RAPIER, type Physics } from '../core/physics';
 import { asphalt, concrete, facade, glass, grass, prototypeFloor, std } from '../viz/materials';
 import { LAYER, setLayer } from '../viz/view';
 import { PingPong } from './pingpong';
+import { Rng } from '../core/rng';
 
 export type Entity = {
   name: string;
@@ -30,6 +31,8 @@ export class Level {
   /** тело стекла витрины (снимается, когда витрина разбита) */
   glassCollider: RAPIER.Collider | null = null;
   glassGroup: THREE.Group | null = null;
+  /** где стоят деревья (на них живут птицы звукового цеха) */
+  trees: THREE.Vector3[] = [];
   private grid: THREE.GridHelper;
 
   constructor(scene: THREE.Scene) {
@@ -52,6 +55,7 @@ export class Level {
     this.pingpong = null;
     this.glassCollider = null;
     this.glassGroup = null;
+    this.trees = [];
     this.kind = kind;
     this.grid.visible = kind !== 'quarter';
     // земля — неподвижное тело физики
@@ -191,6 +195,26 @@ export class Level {
       crown.position.set(tx, 3.6, tz);
       crown.castShadow = true;
       this.root.add(crown);
+      this.trees.push(new THREE.Vector3(tx, 0, tz));
     }
+    // дальние деревья: ряд за парком и ряд за домами (одной командой рисования на ряд)
+    const rng = new Rng('деревья квартала');
+    const far: THREE.Vector3[] = [];
+    for (let x = -60; x <= 60; x += 9) far.push(new THREE.Vector3(x + rng.range(-2, 2), 0, 24 + rng.range(-2, 3)));
+    for (let x = -58; x <= 58; x += 11) far.push(new THREE.Vector3(x + rng.range(-2, 2), 0, -26 + rng.range(-3, 2)));
+    const trunks = new THREE.InstancedMesh(new THREE.BoxGeometry(0.3, 2.6, 0.3), trunk, far.length);
+    const crowns = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1.7, 1), leaves, far.length);
+    const mm = new THREE.Matrix4();
+    far.forEach((p, i) => {
+      const s = rng.range(0.85, 1.25);
+      mm.makeScale(1, s, 1).setPosition(p.x, 1.3 * s, p.z);
+      trunks.setMatrixAt(i, mm);
+      mm.makeScale(s, s, s).setPosition(p.x, 2.6 * s + 1.0 * s, p.z);
+      crowns.setMatrixAt(i, mm);
+      this.trees.push(p);
+    });
+    trunks.castShadow = crowns.castShadow = true;
+    crowns.receiveShadow = true;
+    this.root.add(trunks, crowns);
   }
 }

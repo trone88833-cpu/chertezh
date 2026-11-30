@@ -24,10 +24,24 @@
 
 | Шрифт | Где | Откуда |
 |---|---|---|
-| JetBrains Mono | подписи, числа, экраны цехов, интерфейс | `@fontsource/jetbrains-mono` (JetBrains, OFL 1.1) |
-| Unbounded | крупные заголовки цехов, имя движка | `@fontsource/unbounded` (NaN, OFL 1.1) |
+| Inter | интерфейс редактора | `@fontsource/inter` (Rasmus Andersson, OFL 1.1) |
+| JetBrains Mono | числа, консоль, коды | `@fontsource/jetbrains-mono` (JetBrains, OFL 1.1) |
+| Unbounded | (этапы 0–1, неоновый вид) | `@fontsource/unbounded` (NaN, OFL 1.1) |
 
 ## Звук и музыка
 
-Пока нет (звуковой цех — этап 4). Временную запись мотора можно будет взять CC0 до записи настоящей
-машины; источник и лицензию каждого файла записывать сюда.
+Все записи взяты из открытого доступа со свободной лицензией. Обработаны нашими программами
+(`tools/engine-grains.py`, `tools/sound-build.py`): моно, нарезка, громкость. Обработанные записи
+под CC BY-SA распространяются на тех же условиях (CC BY-SA), с указанием автора.
+
+| Файл в движке | Что это | Источник | Автор | Лицензия |
+|---|---|---|---|---|
+| `snd/engine_sedan.*` | мотор седана: запись выхлопа V8 на месте, нарезана на зёрна | Wikimedia Commons, «Maserati GranTurismo S Exhaust.ogg» (с Freesound) | lmartins | CC BY 4.0 |
+| `snd/engine_angry.*` | «злой мотор»: V10 газует на выставке, нарезан на зёрна | Wikimedia Commons, «Lexus LFA revving 1LR-GUE (2009).ogg» | Altair78 | CC BY-SA 4.0 |
+| `snd/step_*`, `glass_*`, `metal_heavy_*`, `ball_*` | шаги, стекло, металл, удары мяча | Kenney «Impact Sounds» (kenney.nl) | Kenney | CC0 |
+| `snd/bird_*` | песня певчей овсянки (воробей) | Wikimedia Commons, «Melospiza melodia - Song Sparrow» XC99569 и XC129258 (xeno-canto) | Jonathon Jongsma | CC BY-SA 3.0 |
+| `snd/cricket_loop` | сверчок | Wikimedia Commons, «Field cricket Gryllus pennsylvanicus.ogg» | Thatcher | CC BY-SA 3.0 |
+| `snd/creak_*`, `ac_hum_loop`, `leaves_loop`, `traffic_far_loop` | скрип, гул кондиционера, листва, дальний поток | синтез нашей программой | — | наше |
+
+Скачаны, но не используются: записи моторов Kia Ceed, Nissan Juke, Chevrolet Chevelle, Audi S8
+(Wikimedia Commons, CC BY 3.0) — в них фоновая музыка или шум; Chrysler 225 Slant Six (CC BY-SA 4.0).

@@ -1,5 +1,5 @@
 // Проверка повторяемости: дважды играет сцену с нуля и сравнивает положение тел в одни и те же кадры.
-//   node tools/check-repeat.mjs s1-pingpong
+//   node tools/check-repeat.mjs s3-mission
 import { chromium } from 'playwright-core';
 
 const scene = process.argv[2] ?? 's1-pingpong';

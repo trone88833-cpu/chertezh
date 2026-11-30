@@ -1,7 +1,7 @@
 // Окно «Загрузка и память»: очередь заявок загрузчика, файлы на диске и ячейки памяти процессора
 // и видеокарты. Ячейки заполняются по мере чтения — видно, как модель «въезжает» в память.
 import { FONT_MONO, FONT_UI, UI } from '../config';
-import { POOL_BASE, POOL_RU, hex, kb, type Loader, type Pool } from '../core/streaming';
+import { POOL_BASE, POOL_RU, fileBytes, hex, kb, type Loader, type Pool } from '../core/streaming';
 import { FitCanvas } from './dom';
 
 const FILE_COLORS = ['#4fb3d9', '#e0a64a', '#6fcf8e', '#b98ce0', '#d9739a', '#8fa3c7', '#c9c36a'];
@@ -46,7 +46,7 @@ export class StreamView {
       y += 20;
     }
     for (const r of L.queue) {
-      const total = r.file.sys + r.file.gfx;
+      const total = fileBytes(r.file);
       const k = r.read / total;
       g.font = `600 12px ${FONT_MONO}`;
       g.fillStyle = this.color(r.file.name);
@@ -93,7 +93,7 @@ export class StreamView {
       g.fillText(f.name, x + 14, y);
       g.textAlign = 'right';
       g.fillStyle = UI.faint;
-      g.fillText(kb(f.sys + f.gfx), x + colW - 30, y);
+      g.fillText(kb(fileBytes(f)), x + colW - 30, y);
       g.textAlign = 'left';
       y += 21;
     }

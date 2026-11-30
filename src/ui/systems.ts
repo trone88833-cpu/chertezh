@@ -115,6 +115,13 @@ export class SystemsView {
     add('loader>disk', 'loader', 'disk', [{ x: ld.x + ld.w / 2, y: ld.y - 8 }, { x: dk.x - dk.w / 2, y: dk.y - 8 }]);
     add('disk>loader', 'disk', 'loader', [{ x: dk.x - dk.w / 2, y: dk.y + 8 }, { x: ld.x + ld.w / 2, y: ld.y + 8 }]);
     const below = ld.y + ld.h / 2 + Math.min(26, (this.c.h - ld.y - ld.h / 2) * 0.6);
+    // заявки к звуку от мира: от физики (мяч, вывеска) и от анимации (шаги) — по верху ряда
+    const ph = N('physics'),
+      an = N('anim'),
+      so = N('sound');
+    const over = Math.max(4, ph.y - ph.h / 2 - 12);
+    add('physics>sound', 'physics', 'sound', rounded([{ x: ph.x + 12, y: ph.y - ph.h / 2 }, { x: ph.x + 12, y: over }, { x: so.x - 12, y: over }, { x: so.x - 12, y: so.y - so.h / 2 }], 8));
+    add('anim>sound', 'anim', 'sound', [{ x: an.x + an.w / 2, y: an.y + 6 }, { x: so.x - so.w / 2, y: so.y + 6 }]);
     add('loader>memory', 'loader', 'memory', rounded([{ x: ld.x + 10, y: ld.y + ld.h / 2 }, { x: ld.x + 10, y: below }, { x: mm.x - 10, y: below }, { x: mm.x - 10, y: mm.y + mm.h / 2 }], 10));
   }
 

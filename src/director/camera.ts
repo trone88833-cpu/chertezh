@@ -15,6 +15,9 @@ export const CAM_POINTS: Record<string, CamPoint & { title: string }> = {
   street: { title: 'Квартал: дом, дорога, салон', pos: [-2, 13, 26], look: [0, 1.5, -4], fov: 50 },
   house: { title: 'У дома', pos: [-6, 4, 12], look: [-14, 1, 2], fov: 45 },
   showroom: { title: 'Витрина салона', pos: [20, 3.2, 6], look: [14, 1.8, -8], fov: 45 },
+  sign: { title: 'Вывеска на ветру', pos: [-5.2, 2.5, -3.6], look: [-9.2, 3.1, -7.7], fov: 38 },
+  engine: { title: 'Седан у дома, сбоку', pos: [-7.5, 1.9, 7.5], look: [-14, 0.9, 2.2], fov: 42 },
+  park: { title: 'Парк и тротуар', pos: [-12, 2.6, 16], look: [-2, 1.2, 7], fov: 48 },
 };
 
 type Move = { from: CamPoint; to: CamPoint; t0: number; dur: number };
@@ -51,6 +54,11 @@ export class CameraRig {
   }
 
   setFree(on: boolean) {
+    // уже в нужном режиме — ничего не трогаем (иначе «не свободная» камера затирает только что поставленный план)
+    if (on === this.free) {
+      this.controls.enabled = on;
+      return;
+    }
     this.free = on;
     this.controls.enabled = on;
     if (on) {

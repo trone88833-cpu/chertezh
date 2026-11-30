@@ -275,6 +275,38 @@ select option {
 .page.on {
   display: block;
 }
+.snd-wrap {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+}
+.snd-bar {
+  height: 30px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--line);
+}
+.snd-bar .lbl {
+  color: var(--dim);
+  font-size: 11px;
+  margin-right: 4px;
+}
+.snd-bar .spacer {
+  flex: 1;
+}
+.snd-bar .btn {
+  height: 22px;
+  font-size: 11px;
+}
+.snd-canvas {
+  flex: 1;
+  position: relative;
+  min-height: 0;
+}
 canvas.fit {
   display: block;
 }

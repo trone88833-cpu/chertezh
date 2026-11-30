@@ -107,6 +107,71 @@ export const SCENES: SceneDef[] = [
       { t: 1, when: (a) => a.runner.active?.cube.cmd === 'play_destruction', run: (a) => a.rig.goTo(P.showroom, 1.2) },
     ],
   },
+  {
+    id: 's4-street',
+    title: 'Этап 4 · Квартал на слух: очередь заявок',
+    stage: 4,
+    duration: 30,
+    world: 'quarter',
+    setup: (a) => (a.shell.setTab('sound'), a.setSoundLayer(true), a.rig.cut(P.park)),
+    cues: [
+      {
+        t: 2,
+        run: (a) => {
+          const w = a.walker;
+          if (w) a.rig.followTarget(() => w.man.position.clone().add(new THREE.Vector3(0, 1.2, 0)), new THREE.Vector3(3.5, 2.2, 5.5), 50, 0.3);
+        },
+      },
+    ],
+  },
+  {
+    id: 's4-sign',
+    title: 'Этап 4 · Вывеска звучит сама',
+    stage: 4,
+    duration: 20,
+    world: 'quarter',
+    setup: (a) => (a.shell.setTab('sound'), a.selectSoundProgram('вывеска'), a.rig.cut(P.sign)),
+    cues: [],
+  },
+  {
+    id: 's4-engine',
+    title: 'Этап 4 · Мотор из зёрен',
+    stage: 4,
+    duration: 26,
+    world: 'quarter',
+    setup: (a) => (a.shell.setTab('sound'), a.selectSoundProgram('мотор'), a.rig.cut(P.engine)),
+    cues: [
+      { t: 0.6, run: (a) => a.runScript(PRESETS[3].name, PRESETS[3].cubes) },
+      {
+        t: 1,
+        when: (a) => a.runner.active?.cube.cmd === 'drive_to',
+        run: (a) => {
+          const car = a.findCar('седан');
+          if (car) a.rig.followTarget(() => car.root.position.clone(), new THREE.Vector3(-6, 3.2, 7), 46, 0.35);
+        },
+      },
+    ],
+  },
+  {
+    id: 's4-mission',
+    title: 'Этап 4 · «Таран витрины» со звуком',
+    stage: 4,
+    duration: 60,
+    world: 'quarter',
+    setup: (a) => (a.shell.setTab('systems'), a.rig.cut(P.house)),
+    cues: [
+      { t: 0.8, run: (a) => a.runScript(PRESETS[2].name, PRESETS[2].cubes) },
+      {
+        t: 1,
+        when: (a) => a.runner.active?.cube.cmd === 'drive_window',
+        run: (a) => {
+          const car = a.findCar('седан');
+          if (car) a.rig.followTarget(() => car.root.position.clone(), new THREE.Vector3(-7, 4.2, 8), 48, 0.35);
+        },
+      },
+      { t: 1, when: (a) => a.runner.active?.cube.cmd === 'play_destruction', run: (a) => a.rig.goTo(P.showroom, 1.2) },
+    ],
+  },
 ];
 
 export function sceneById(id: string) {

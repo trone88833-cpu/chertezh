@@ -4,6 +4,7 @@ import type { Engine, TickSystem } from './engine';
 import { TICK } from '../config';
 import type { MissionActors } from '../world/mission';
 import type { GlassRecording, GlassShards } from '../world/glassbreak';
+import type { Walker } from '../world/walker';
 
 export type Attachment = { item: string; ped: string; bone: string; boneHash: number };
 
@@ -14,8 +15,11 @@ export class AnimSystem implements TickSystem {
   attachments: Attachment[] = [];
   rec: { name: string; data: GlassRecording; shards: GlassShards; startTick: number; frame: number } | null = null;
   posedTicks = 0;
+  /** прохожие (этап 4): ходьба по фазе шага */
+  walkers: Walker[] = [];
 
   reset() {
+    this.walkers = [];
     this.actors = null;
     this.attachments = [];
     this.rec = null;
@@ -30,6 +34,7 @@ export class AnimSystem implements TickSystem {
   }
 
   tick(e: Engine) {
+    for (const w of this.walkers) w.update(TICK);
     if (this.actors) {
       this.actors.pose(TICK);
       if (this.actors.seated) this.posedTicks++;

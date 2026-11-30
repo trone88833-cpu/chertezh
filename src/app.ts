@@ -31,7 +31,17 @@ import { AnimSystem } from './core/animsys';
 import { bindMission, type MissionWorld } from './core/commands3';
 import { MissionActors, buildPistol, makeTenseClip, type Clip } from './world/mission';
 import { GlassShards, recordGlassBreak, type GlassRecording } from './world/glassbreak';
-import { SHOWROOM } from './world/level';
+import { SHOWROOM, HOUSE } from './world/level';
+import { SoundBank } from './audio/bank';
+import { SoundSystem } from './audio/mixer';
+import { AudioOut } from './audio/out';
+import { placeQuarterSounds } from './audio/placement';
+import { bindSound } from './core/commands3';
+import { SoundView } from './ui/soundview';
+import { SoundPoints } from './viz/soundpoints';
+import { Walker, WALK_PATH } from './world/walker';
+import { HangingSign } from './world/sign';
+import { fileBytes } from './core/streaming';
 
 /** Цех «Кадр» в такте: готовит список того, что видно (настоящая работа, её время идёт в профайлер). */
 class RenderPrep implements TickSystem {
@@ -95,17 +105,30 @@ export class App implements GameWorld, MissionWorld {
   private scriptPanel: ScriptPanel | null = null;
   private tablesPanel: TablesPanel | null = null;
   private streamView: StreamView | null = null;
+  // ── этап 4: звуковой цех
+  readonly bank = new SoundBank();
+  readonly sound: SoundSystem;
+  out: AudioOut | null = null;
+  private soundView: SoundView | null = null;
+  private soundPts!: SoundPoints;
+  private soundChip: HTMLButtonElement | null = null;
+  private audioChip: HTMLButtonElement | null = null;
+  walker: Walker | null = null;
+  sign: HangingSign | null = null;
 
   constructor(mount: HTMLElement) {
     this.runner = new ScriptRunner(new CmdCtx(this.engine, this.hasher), COMMANDS);
+    this.sound = new SoundSystem(this.bank, this.loader);
     bindWorld(this);
     bindMission(this);
+    bindSound(this.sound);
     this.shell = new EditorShell(mount);
     this.view = new View(this.shell.canvas, this.shell.viewport);
     this.rig = new CameraRig(this.view.camera, this.shell.canvas);
     this.director = new Director(this);
     this.renderPrep = new RenderPrep(this.view.scene);
     this.level = new Level(this.view.scene);
+    this.soundPts = new SoundPoints(this.view.scene);
     this.systems = new SystemsView(this.shell.dock.systems, this.engine, (id) => this.nodeInfo(id));
     this.profiler = new ProfilerView(this.shell.dock.profiler, this.engine);
     this.console = new ConsoleView(this.shell.dock.console, this.engine);
@@ -142,7 +165,8 @@ export class App implements GameWorld, MissionWorld {
   }
 
   async init() {
-    await Promise.all([document.fonts.ready, initPhysics()]);
+    await Promise.all([document.fonts.ready, initPhysics(), this.bank.load()]);
+    if (this.bank.error) this.errors.push('Звуки не загрузились: ' + this.bank.error);
     this.fillDisk();
     this.resize();
     new ResizeObserver(() => !this.recording && this.resize()).observe(this.shell.viewport);
@@ -172,6 +196,23 @@ export class App implements GameWorld, MissionWorld {
     // разрушение витрины записываем один раз заранее — миссия потом только проигрывает запись
     this.glassRec = recordGlassBreak(SHOWROOM.glassW, SHOWROOM.glassH, new THREE.Vector3(0, 0.9, 0), SHOWROOM.glassY0);
     this.disk.add({ name: 'showroom_window.rec', kind: 'запись разрушения', sys: 1024, gfx: this.glassRec.bytes });
+    // звук (этап 4): размеры — настоящие размеры записей
+    const B = this.bank;
+    const env = Object.keys(B.env);
+    const amb = env.filter((n) => /^(bird|cricket|leaves|ac_hum|traffic)/.test(n));
+    const hits = env.filter((n) => /^(step|glass|metal|ball|creak)/.test(n));
+    this.disk.add({ name: 'quarter_ambience.snd', kind: 'звуки квартала', sys: 0, gfx: 0, snd: B.sizeOf(amb) });
+    this.disk.add({ name: 'impacts.snd', kind: 'удары и шаги', sys: 0, gfx: 0, snd: B.sizeOf(hits) });
+    for (const id of ['engine_sedan', 'engine_angry'] as const) {
+      const g = B.grains.get(id);
+      if (!g) continue;
+      const full = B.sizeOf([id]);
+      if (id === 'engine_sedan') {
+        const loopSec = g.loops.reduce((s, l) => s + l.dur, 0);
+        this.disk.add({ name: `${id}_loops.snd`, kind: 'мотор: спокойные куски', sys: 0, gfx: 0, snd: Math.round((full * loopSec) / (g.source_seconds[1] - g.source_seconds[0])) });
+      }
+      this.disk.add({ name: `${id}.grains`, kind: 'мотор: все зёрна', sys: 0, gfx: 0, snd: full });
+    }
   }
 
   resize() {
@@ -197,6 +238,9 @@ export class App implements GameWorld, MissionWorld {
     this.hasher.reset();
     this.runner.reset();
     this.anim.reset();
+    this.sound.reset(seed);
+    this.walker = null;
+    this.sign = null;
     this.actors = null;
     this.shards = null;
     this.level.build(kind, this.physics, seed);
@@ -204,6 +248,7 @@ export class App implements GameWorld, MissionWorld {
     this.engine.add(this.loader);
     this.engine.add(this.anim);
     this.engine.add(this.physics);
+    this.engine.add(this.sound);
     this.engine.add(this.renderPrep);
     if (stage >= 2) {
       this.engine.tempo = 'commands';
@@ -211,6 +256,12 @@ export class App implements GameWorld, MissionWorld {
       this.scriptPanel!.setStage(stage);
     } else this.clearStagePanels();
     if (stage >= 3 && kind === 'quarter') this.setupMission();
+    if (stage >= 4 && kind === 'quarter') this.setupSound(seed);
+    if (stage >= 4) {
+      this.engine.tempo = 'real';
+      this.ensureSoundPanel();
+    } else this.clearSoundPanel();
+    this.setSoundLayer(stage >= 4);
     this.rig.t = 0;
     this.outliner.select(null);
     this.console.clear();
@@ -288,6 +339,74 @@ export class App implements GameWorld, MissionWorld {
     this.console.add('Миссия «Таран витрины»: седан у дома, рядом водитель и напарник. Модель седана и запись витрины уже в памяти — они грузятся вместе с кварталом.', 'ok');
   }
 
+  /** Звуки квартала: тысяча заявок, прохожий с шагами, вывеска на ветру, мяч. */
+  private setupSound(seed: string) {
+    for (const f of ['quarter_ambience.snd', 'impacts.snd', 'engine_sedan_loops.snd']) this.loader.preload(this.engine, f);
+    placeQuarterSounds(this.sound, this.level, seed);
+    // прохожий: по тротуару пешком, через парк бегом
+    this.walker = new Walker(this.level.root, WALK_PATH);
+    this.walker.onStep = (s) => this.sound.play('шаги', s.pos, { бежит: s.running, поверхность: s.surface }, 'прохожий: шаг', 'anim');
+    this.anim.walkers.push(this.walker);
+    const w = this.walker;
+    this.level.entities.push({ name: 'Прохожий', type: 'манекен', obj: w.man, info: () => [['идёт', w.running ? 'бегом' : 'пешком'], ['под ногой', w.surface], ['шагов', String(w.steps)]] });
+    // вывеска на ветру — звук от движения, без единого кубика
+    this.sign = new HangingSign(this.level.root, new THREE.Vector3(HOUSE.x + 4.8, 3.45, HOUSE.z + HOUSE.d / 2), seed);
+    const sg = this.sign;
+    this.physics.beforeStep.push((dt) => sg.step(dt));
+    this.sound.kinetic = { sign: sg, armed: true, lastDir: 0, count: 0 };
+    this.level.entities.push({ name: 'Вывеска «КАФЕ»', type: 'качается на ветру', obj: sg.group, info: () => [['качание', `${Math.abs(sg.omega).toFixed(2).replace('.', ',')} рад/с`], ['скрипнула', `${this.sound.kinetic?.count ?? 0} раз`]] });
+    // мяч на столе в парке
+    const pp = this.level.pingpong;
+    if (pp) pp.onSound = (what, pos, sp) => this.sound.play(what === 'ракетка' ? 'мяч о ракетку' : 'мяч о стол', pos, { скорость: sp }, what === 'ракетка' ? 'мяч: ракетка' : what === 'стол' ? 'мяч: стол' : 'мяч: земля', 'physics');
+    this.console.add(`Звуковой цех: в квартале ${this.sound.voices.length} постоянных звуков, ${this.sound.birds.length} птиц, прохожий, вывеска на ветру. В колонки — 100 самых громких.`, 'ok');
+  }
+
+  private ensureSoundPanel() {
+    if (this.soundView) return;
+    this.soundView = new SoundView(this.shell.dock.sound, this.sound);
+    this.soundView.audioBtn.onclick = () => this.toggleAudio();
+    this.refreshAudio();
+  }
+  private clearSoundPanel() {
+    this.soundView = null;
+    this.shell.dock.sound.innerHTML = '';
+    this.shell.dock.sound.appendChild(h('div', 'empty', 'Звуковой цех появится на этапе 4.'));
+  }
+  selectSoundProgram(k: string) {
+    this.soundView?.select(k);
+  }
+  setSoundLayer(on: boolean) {
+    this.view.setLayer('sound', on);
+    this.soundChip?.classList.toggle('on', on);
+  }
+  /** колонки: первое нажатие включает звук браузера, дальше — выкл/вкл */
+  toggleAudio() {
+    if (!this.out) {
+      try {
+        this.out = new AudioOut();
+        this.sound.out = this.out;
+        this.out.init().then(
+          () => this.refreshAudio(),
+          (e) => this.console.add('Звук: не запустился поток мотора — ' + e, 'err'),
+        );
+      } catch (e) {
+        this.console.add('Звук: браузер не дал включить колонки — ' + e, 'err');
+      }
+    } else this.out.setMuted(!this.out.muted);
+    this.refreshAudio();
+  }
+  private refreshAudio() {
+    const on = !!this.out && !this.out.muted;
+    if (this.soundView) {
+      this.soundView.audioBtn.textContent = on ? 'Выключить звук' : 'Включить звук';
+      this.soundView.audioState = !this.out ? 'колонки выключены — нажми «Включить звук»' : on ? 'колонки включены · слушатель — камера' : 'колонки выключены';
+    }
+    if (this.audioChip) {
+      this.audioChip.textContent = on ? 'Колонки: вкл' : 'Колонки: выкл';
+      this.audioChip.classList.toggle('on', on);
+    }
+  }
+
   seatPeds(car: Car) {
     if (!this.actors) return;
     this.actors.seat(car);
@@ -302,6 +421,7 @@ export class App implements GameWorld, MissionWorld {
     this.level.glassCollider = null;
     if (this.level.glassGroup) this.level.glassGroup.children[0].visible = false;
     this.anim.play('витрина автосалона', this.glassRec, this.shards, this.engine.tickNo);
+    if (this.engine.built('sound')) this.sound.play('витрина', new THREE.Vector3(SHOWROOM.x, 1.8, SHOWROOM.glassZ), {}, 'запись разрушения витрины', 'anim');
     return true;
   }
   shake(seconds: number) {
@@ -316,6 +436,7 @@ export class App implements GameWorld, MissionWorld {
   spawnCar(row: CarRow, place: PlaceRow): Car {
     const old = this.cars.find((c) => c.name === row.имя);
     if (old) {
+      this.sound.removeCar(old);
       old.dispose(this.physics);
       this.cars = this.cars.filter((c) => c !== old);
       this.level.entities = this.level.entities.filter((e) => e.obj !== old.root);
@@ -323,6 +444,7 @@ export class App implements GameWorld, MissionWorld {
     const car = new Car({ ...row }, buildCarMesh(row.модель, row.цвет), this.physics, new THREE.Vector3(place.x, 0, place.z), THREE.MathUtils.degToRad(place.курс));
     this.level.root.add(car.root);
     this.cars.push(car);
+    if (this.engine.built('sound')) this.sound.addCar(car);
     this.level.entities.push({
       name: row.имя,
       type: 'машина',
@@ -408,7 +530,7 @@ export class App implements GameWorld, MissionWorld {
         return [`машины: ${this.tables.машины.length} · места: ${this.tables.места.length}`, 'поиск по числу имени'];
       case 'loader': {
         const q = this.loader.queue[0];
-        return q ? [`читает ${q.file.name}`, `${Math.round((q.read / (q.file.sys + q.file.gfx)) * 100)} % · очередь ${this.loader.queue.length}`] : ['очередь пуста', `загружено: ${this.loader.loaded.size}`];
+        return q ? [`читает ${q.file.name}`, `${Math.round((q.read / fileBytes(q.file)) * 100)} % · очередь ${this.loader.queue.length}`] : ['очередь пуста', `загружено: ${this.loader.loaded.size}`];
       }
       case 'disk':
         return [`файлов: ${this.disk.files.length}`, `${this.tables.движок.скорость_диска_кб} КБ/с`];
@@ -419,6 +541,8 @@ export class App implements GameWorld, MissionWorld {
       }
       case 'memory':
         return [`проц. ${this.memory.used('sys')}/${this.memory.cells} ячеек`, `видео ${this.memory.used('gfx')}/${this.memory.cells} · ${kb(this.memory.used('gfx') * this.memory.cellBytes)}`];
+      case 'sound':
+        return [`заявок ${this.sound.voices.length} · в колонках ${this.sound.liveCount}`, `${ms(avg.ms.sound)} · очередь каждые 15 мс`];
       default:
         return ['готов'];
     }
@@ -439,7 +563,10 @@ export class App implements GameWorld, MissionWorld {
       this.refreshToolbar();
     };
     tb.step.onclick = () => (this.stepOnce = true);
-    tb.speed.onchange = () => (this.speed = Number(tb.speed.value));
+    tb.speed.onchange = () => {
+      this.speed = Number(tb.speed.value);
+      this.sound.speed = this.speed;
+    };
     tb.tempo.onchange = () => this.setTempo(tb.tempo.value as Tempo);
     for (const s of SCENES.filter((s) => s.stage <= MAX_BUILT_STAGE)) tb.scene.appendChild(new Option(s.title, s.id));
     tb.take.onclick = () => tb.scene.value && this.playScene(tb.scene.value);
@@ -481,6 +608,12 @@ export class App implements GameWorld, MissionWorld {
     chip('Сетка', true, 'Сетка редактора', (v) => this.view.setLayer('helpers', v));
     chip('Тела физики', false, 'Показать тела так, как их видит цех физики', (v) => this.view.setLayer('debug', v));
     chip('Подписи', true, 'Имена манекенов и предметов', (v) => (this.view.labelsOn = v));
+    chip('Звуки', false, 'Значки источников звука: цветные — в колонках, серые — молча', (v) => this.view.setLayer('sound', v));
+    this.soundChip = this.shell.vpTools.lastElementChild as HTMLButtonElement;
+    const ac = button('Колонки: выкл', 'Включить звук (браузер играет звук только после нажатия)', 'chip');
+    ac.onclick = () => this.toggleAudio();
+    this.shell.vpTools.appendChild(ac);
+    this.audioChip = ac;
   }
 
   refreshToolbar() {
@@ -529,7 +662,11 @@ export class App implements GameWorld, MissionWorld {
     this.updateBuilds();
     if (this.ballHeld && this.level.pingpong) this.level.pingpong.ballBody.body.sleep();
     const engineDt = this.freeze ? 0 : dt;
+    // слушатель — камера
+    this.sound.listener.pos.copy(this.view.camera.position);
+    this.sound.listener.right.set(1, 0, 0).applyQuaternion(this.view.camera.quaternion);
     e.advance(engineDt);
+    this.out?.setRunning(engineDt > 0 && !e.midTick && e.stage >= 4 && !this.recording);
     this.physics.sync(e.alpha);
     this.level.pingpong?.animate(e.vt, engineDt, (e.tickNo + e.alpha) * TICK);
     for (const c of this.cars) c.updateWheels();
@@ -556,7 +693,9 @@ export class App implements GameWorld, MissionWorld {
     this.scriptPanel?.render();
     this.tablesPanel?.render();
     this.streamView?.draw();
+    this.soundView?.draw();
     this.outliner.render(this.level.entities);
+    if (this.view.layers.sound) this.soundPts.update(e.stage >= 4 ? this.sound : null);
     this.shell.vpInfo.textContent = `Перспектива · Освещение: солнце и небо\nкадр ${num(renderMs)} мс · ${Math.round(e.stats.fps())} к/с · ${this.lastCalls} команд · ${this.lastTris.toLocaleString('ru-RU')} треуг.`;
   }
 
@@ -598,6 +737,56 @@ export class App implements GameWorld, MissionWorld {
   recordFrame(fps: number) {
     this.frame(1 / fps);
     return this.director.t;
+  }
+
+  /**
+   * Звук сцены в файл: сцена идёт такт за тактом, а звуковой цех играет в «офлайновый» звук браузера —
+   * быстрее реального времени и без пропусков. Возвращает стерео 16 бит в base64 (для tools/record-audio.mjs).
+   */
+  async renderAudio(sceneId: string, seconds: number, sr = 48000, solo: string | null = null) {
+    const s = sceneById(sceneId);
+    if (!s) throw new Error('нет сцены ' + sceneId);
+    this.recording = true;
+    this.paused = false;
+    this.speed = 1;
+    this.sound.speed = 1;
+    this.director.play(s);
+    this.rig.setFree(false);
+    this.sound.solo = solo as typeof this.sound.solo;
+    const fps = 30;
+    const len = Math.ceil(sr * Math.min(seconds, s.duration));
+    const oc = new OfflineAudioContext(2, len, sr);
+    const out = new AudioOut(oc);
+    await out.init();
+    const prev = this.out;
+    this.out = out;
+    this.sound.out = out;
+    const n = Math.floor((len / sr) * fps);
+    for (let i = 1; i < n; i++)
+      void oc.suspend(i / fps).then(() => {
+        this.frame(1 / fps);
+        void oc.resume();
+      });
+    const buf = await oc.startRendering();
+    this.out = prev;
+    this.sound.out = prev;
+    this.recording = false;
+    this.sound.solo = null;
+    const L = buf.getChannelData(0),
+      R = buf.getChannelData(1);
+    const pcm = new Int16Array(L.length * 2);
+    let peak = 0,
+      sum = 0;
+    for (let i = 0; i < L.length; i++) {
+      pcm[i * 2] = Math.max(-1, Math.min(1, L[i])) * 32767;
+      pcm[i * 2 + 1] = Math.max(-1, Math.min(1, R[i])) * 32767;
+      peak = Math.max(peak, Math.abs(L[i]), Math.abs(R[i]));
+      sum += L[i] * L[i] + R[i] * R[i];
+    }
+    const bytes = new Uint8Array(pcm.buffer);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return { b64: btoa(bin), sr, peakDb: 20 * Math.log10(peak + 1e-9), rmsDb: 10 * Math.log10(sum / (L.length * 2) + 1e-12) };
   }
 
   scenes(): SceneDef[] {

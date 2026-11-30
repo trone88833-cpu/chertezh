@@ -162,6 +162,19 @@ export function meshBytes(o: THREE.Object3D): number {
 
 type Drive = { path: THREE.Vector3[]; idx: number; vmax: number; done: boolean; onArrive?: () => void; doneAt: number };
 
+/** Коробка передач: передаточные числа и главная пара. Обороты мотора физика отдаёт звуку. */
+const GEARS = [0, 3.5, 2.1, 1.45, 1.1, 0.9];
+const FINAL = 3.7;
+const RED_RPM = 6500;
+/** «Погазовать на месте»: обороты по времени (холостые → предел → холостые), 7 секунд. */
+export const REV_PROFILE: [number, number][] = [
+  [0, 0.2],
+  [0.8, 0.2],
+  [3.6, 1.0],
+  [4.4, 1.0],
+  [7.0, 0.2],
+];
+
 export class Car {
   readonly root = new THREE.Group();
   readonly body: RAPIER.RigidBody;
@@ -172,6 +185,13 @@ export class Car {
   readonly name: string;
   readonly tag: THREE.Object3D;
   throttle = 0;
+  /** обороты мотора: 0,2 — холостые, 1,0 — предел */
+  rpm = 0.2;
+  gear = 1;
+  /** нажатие газа 0…1 */
+  load = 0;
+  /** газуем на месте (нейтраль): время от начала, с */
+  rev: number | null = null;
   constructor(
     readonly row: CarRow,
     mesh: THREE.Group,
@@ -271,12 +291,40 @@ export class Car {
       }
     }
     this.throttle = force;
+    this.engineRpm(dt, force);
     for (let i = 0; i < 4; i++) {
       this.vc.setWheelSteering(i, i < 2 ? steer : 0);
       this.vc.setWheelEngineForce(i, i >= 2 ? force / 2 : 0);
       this.vc.setWheelBrake(i, brake);
     }
     this.vc.updateVehicle(dt);
+  }
+
+  /** Обороты мотора: от скорости колёс и передачи; на нейтрали — от педали газа. */
+  private engineRpm(dt: number, force: number) {
+    let target: number;
+    if (this.rev !== null) {
+      this.rev += dt;
+      const P = REV_PROFILE;
+      const t = this.rev;
+      const i = Math.min(P.length - 1, Math.max(1, P.findIndex((q) => q[0] >= t)));
+      const [ta, na] = P[i - 1],
+        [tb, nb] = P[i];
+      target = t >= P[P.length - 1][0] ? 0.2 : na + (nb - na) * Math.min(1, Math.max(0, (t - ta) / (tb - ta)));
+      // газ нажат, пока обороты растут и держатся на пределе; отпущен — когда падают
+      this.load = t > P[1][0] && t < P[3][0] ? 1 : 0;
+      this.gear = 0;
+      if (t > P[P.length - 1][0] + 0.5) this.rev = null;
+    } else {
+      const v = Math.abs(this.vc.currentVehicleSpeed());
+      if (this.gear === 0) this.gear = 1;
+      const rpmAt = (g: number) => ((v / (2 * Math.PI * WHEEL.r)) * GEARS[g] * FINAL * 60) / RED_RPM;
+      if (rpmAt(this.gear) > 0.8 && this.gear < 5) this.gear++;
+      else if (this.gear > 1 && rpmAt(this.gear) < 0.32) this.gear--;
+      this.load = Math.min(1, force / (this.row.разгон * this.row.масса));
+      target = Math.max(0.2 + 0.12 * this.load * (v < 1 ? 1 : 0), rpmAt(this.gear));
+    }
+    this.rpm += (target - this.rpm) * Math.min(1, dt * (target > this.rpm ? 7 : 3.5));
   }
 
   /** Колёса: положение подвески, поворот руля, вращение. */

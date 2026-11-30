@@ -29,6 +29,8 @@ export class PingPong {
   private bodyZ = [0, 0];
   private bodyZv = [0, 0];
   readonly stats: PingPongStats = { hits: 0, bounces: 0, rally: 0, speed: 0, height: 0, trail: [] };
+  /** удар мяча — заявка звуковому цеху (с этапа 4) */
+  onSound: ((what: 'стол' | 'ракетка' | 'пол', pos: THREE.Vector3, speed: number) => void) | null = null;
   private simT = 0;
   readonly center: THREE.Vector3;
   readonly entities: Entity[] = [];
@@ -184,9 +186,13 @@ export class PingPong {
     this.ballBody = this.phys.track('Мяч', body, this.ball);
     this.phys.onContact = () => {
       const p = body.translation();
+      const lv = body.linvel();
+      const sp = Math.hypot(lv.x, lv.y, lv.z);
+      if (p.y < 0.25) this.onSound?.('пол', new THREE.Vector3(p.x, p.y, p.z), sp);
       if (p.y > H - 0.01 && p.y < H + 0.05 && Math.abs(p.x - c.x) < L / 2 + 0.01) {
         this.bouncedOn = p.x - c.x < 0 ? 0 : 1;
         this.stats.bounces++;
+        this.onSound?.('стол', new THREE.Vector3(p.x, p.y, p.z), sp);
       }
     };
     this.phys.beforeStep.push((dt) => this.control(dt));
@@ -220,6 +226,7 @@ export class PingPong {
     this.bouncedOn = -1;
     this.swing[side] = this.simT;
     this.stats.hits++;
+    this.onSound?.('ракетка', new THREE.Vector3(from.x + this.center.x, from.y, from.z + this.center.z), v.length());
     this.stats.rally++;
   }
 

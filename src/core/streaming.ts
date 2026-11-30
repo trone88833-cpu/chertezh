@@ -7,10 +7,12 @@ import { TICK } from '../config';
 import type { Engine, TickSystem } from './engine';
 import type { Tables } from './data';
 
-export type DiskFile = { name: string; kind: string; sys: number; gfx: number };
-export type Pool = 'sys' | 'gfx';
-export const POOL_BASE: Record<Pool, number> = { sys: 0x50000000, gfx: 0x60000000 };
-export const POOL_RU: Record<Pool, string> = { sys: 'процессор', gfx: 'видеокарта' };
+/** snd — звуковые записи: их загрузчик кладёт в память звукового цеха (свои ячейки). */
+export type DiskFile = { name: string; kind: string; sys: number; gfx: number; snd?: number };
+export type Pool = 'sys' | 'gfx' | 'snd';
+export const fileBytes = (f: DiskFile) => f.sys + f.gfx + (f.snd ?? 0);
+export const POOL_BASE: Record<Pool, number> = { sys: 0x50000000, gfx: 0x60000000, snd: 0x70000000 };
+export const POOL_RU: Record<Pool, string> = { sys: 'процессор', gfx: 'видеокарта', snd: 'звук' };
 
 export class Disk {
   files: DiskFile[] = [];
@@ -26,6 +28,10 @@ export type MemBlock = { file: string; pool: Pool; start: number; cells: number;
 
 export class Memory {
   readonly cells = 128;
+  /** у звука своя память: 2 МБ, ячейки те же */
+  cellsOf(pool: Pool) {
+    return pool === 'snd' ? 512 : this.cells;
+  }
   blocks: MemBlock[] = [];
   constructor(private tables: Tables) {}
   get cellBytes() {
@@ -43,7 +49,7 @@ export class Memory {
       if (b.start - at >= need) break;
       at = b.start + b.cells;
     }
-    if (at + need > this.cells) return null;
+    if (at + need > this.cellsOf(pool)) return null;
     const blk = { file, pool, start: at, cells: need, bytes, filled: 0 };
     this.blocks.push(blk);
     return blk;
@@ -53,7 +59,7 @@ export class Memory {
   }
 }
 
-export type Request = { file: DiskFile; read: number; state: 'queued' | 'reading' | 'done'; startTick: number; doneTick: number; sys: MemBlock | null; gfx: MemBlock | null };
+export type Request = { file: DiskFile; read: number; state: 'queued' | 'reading' | 'done'; startTick: number; doneTick: number; sys: MemBlock | null; gfx: MemBlock | null; snd?: MemBlock | null };
 
 export class Loader implements TickSystem {
   readonly ws = 'loader' as const;
@@ -83,7 +89,7 @@ export class Loader implements TickSystem {
   progress(name: string) {
     const r = this.queue.find((q) => q.file.name === name);
     if (!r) return this.loaded.has(name) ? 1 : 0;
-    return r.read / (r.file.sys + r.file.gfx);
+    return r.read / fileBytes(r.file);
   }
 
   /** Заявка от исполнителя. Возвращает false, если файла нет на диске. */
@@ -94,8 +100,9 @@ export class Loader implements TickSystem {
       e.emit({ type: 'log', text: `Загрузчик: файла «${name}» нет на диске`, level: 'err', ws: 'loader' });
       return false;
     }
-    this.queue.push({ file: f, read: 0, state: 'queued', startTick: e.tickNo, doneTick: 0, sys: null, gfx: null });
-    e.emit({ type: 'log', text: `Загрузчик: заявка «${f.name}» — ${kb(f.sys)} для процессора + ${kb(f.gfx)} для видеокарты, в очереди ${this.queue.length}`, ws: 'loader' });
+    this.queue.push({ file: f, read: 0, state: 'queued', startTick: e.tickNo, doneTick: 0, sys: null, gfx: null, snd: null });
+    const what = f.snd ? `${kb(f.snd)} в память звука` : `${kb(f.sys)} для процессора + ${kb(f.gfx)} для видеокарты`;
+    e.emit({ type: 'log', text: `Загрузчик: заявка «${f.name}» — ${what}, в очереди ${this.queue.length}`, ws: 'loader' });
     return true;
   }
 
@@ -103,12 +110,14 @@ export class Loader implements TickSystem {
   preload(e: Engine, name: string) {
     const f = this.disk.get(name);
     if (!f || this.loaded.has(name)) return;
-    const sys = this.memory.alloc(f.name, 'sys', f.sys);
-    const gfx = this.memory.alloc(f.name, 'gfx', f.gfx);
+    const sys = f.sys ? this.memory.alloc(f.name, 'sys', f.sys) : null;
+    const gfx = f.gfx ? this.memory.alloc(f.name, 'gfx', f.gfx) : null;
+    const snd = f.snd ? this.memory.alloc(f.name, 'snd', f.snd) : null;
     if (sys) sys.filled = f.sys;
     if (gfx) gfx.filled = f.gfx;
+    if (snd) snd.filled = f.snd!;
     this.loaded.add(name);
-    this.done.unshift({ file: f, read: f.sys + f.gfx, state: 'done', startTick: e.tickNo, doneTick: e.tickNo, sys, gfx });
+    this.done.unshift({ file: f, read: fileBytes(f), state: 'done', startTick: e.tickNo, doneTick: e.tickNo, sys, gfx, snd });
   }
 
   tick(e: Engine) {
@@ -118,23 +127,26 @@ export class Loader implements TickSystem {
       const r = this.queue[0];
       this.current = r;
       if (r.state === 'queued') {
-        r.sys = this.memory.alloc(r.file.name, 'sys', r.file.sys);
-        r.gfx = this.memory.alloc(r.file.name, 'gfx', r.file.gfx);
-        if (!r.sys || !r.gfx) {
+        r.sys = r.file.sys ? this.memory.alloc(r.file.name, 'sys', r.file.sys) : null;
+        r.gfx = r.file.gfx ? this.memory.alloc(r.file.name, 'gfx', r.file.gfx) : null;
+        r.snd = r.file.snd ? this.memory.alloc(r.file.name, 'snd', r.file.snd) : null;
+        if ((r.file.sys && !r.sys) || (r.file.gfx && !r.gfx) || (r.file.snd && !r.snd)) {
           e.emit({ type: 'log', text: `Загрузчик: не хватает памяти для «${r.file.name}»`, level: 'err', ws: 'loader' });
           this.queue.shift();
           continue;
         }
         r.state = 'reading';
-        e.emit({ type: 'log', text: `Загрузчик: читаю «${r.file.name}» с диска → ячейки ${hex(POOL_BASE.sys + r.sys.start * this.memory.cellBytes)} и ${hex(POOL_BASE.gfx + r.gfx.start * this.memory.cellBytes)}`, ws: 'loader' });
+        const at = [r.sys && hex(POOL_BASE.sys + r.sys.start * this.memory.cellBytes), r.gfx && hex(POOL_BASE.gfx + r.gfx.start * this.memory.cellBytes), r.snd && hex(POOL_BASE.snd + r.snd.start * this.memory.cellBytes)].filter(Boolean).join(' и ');
+        e.emit({ type: 'log', text: `Загрузчик: читаю «${r.file.name}» с диска → ячейки ${at}`, ws: 'loader' });
         e.emit({ type: 'pulse', from: 'loader', to: 'disk', kind: 'command', dur: 0.3 });
       }
-      const total = r.file.sys + r.file.gfx;
+      const total = fileBytes(r.file);
       const take = Math.min(budget, total - r.read);
       r.read += take;
       budget -= take;
-      r.sys!.filled = Math.min(r.file.sys, r.read);
-      r.gfx!.filled = Math.max(0, r.read - r.file.sys);
+      if (r.sys) r.sys.filled = Math.min(r.file.sys, r.read);
+      if (r.gfx) r.gfx.filled = Math.min(r.file.gfx, Math.max(0, r.read - r.file.sys));
+      if (r.snd) r.snd.filled = Math.max(0, r.read - r.file.sys - r.file.gfx);
       e.emit({ type: 'pulse', from: 'disk', to: 'loader', kind: 'reply', dur: 0.28 });
       e.emit({ type: 'pulse', from: 'loader', to: 'memory', kind: 'reply', dur: 0.32 });
       if (r.read >= total) {
