@@ -771,3 +771,23 @@
     grid-template-rows: 0 28vh 22vh minmax(0, 1fr);
   }
 }
+/* отклик на касание: кнопка заметно «нажимается», без задержки и без увеличения страницы двойным касанием */
+.vw-door,
+.vw-tk,
+.vw-btn,
+.vw-chip,
+.vw-mini,
+.vw-icon,
+.vw-link {
+  touch-action: manipulation;
+  transition: transform 0.08s ease-out, filter 0.08s ease-out;
+}
+.vw-door:active,
+.vw-tk:active,
+.vw-btn:active,
+.vw-chip:active,
+.vw-mini:active,
+.vw-icon:active {
+  transform: scale(0.97);
+  filter: brightness(1.18);
+}

@@ -29,7 +29,11 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', html = ''):
 }
 function btn(label: string, cls = 'vw-btn', fn?: () => void) {
   const b = el('button', cls, label);
-  if (fn) b.onclick = fn;
+  if (fn)
+    b.onclick = () => {
+      haptic('light'); // в Telegram — лёгкий отклик пальцу; в браузере ничего
+      fn();
+    };
   return b;
 }
 const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!);
