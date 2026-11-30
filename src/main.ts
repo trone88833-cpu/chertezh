@@ -8,6 +8,7 @@ import './style.css';
 import './core/commands3';
 import { App } from './app';
 import { ENGINE_NAME } from './config';
+import { Viewer } from './viewer/viewer';
 
 document.title = `${ENGINE_NAME} — редактор`;
 
@@ -16,8 +17,15 @@ const app = new App(document.getElementById('app') as HTMLElement);
 (window as unknown as { __app: App }).__app = app;
 app
   .init()
-  .then(() => {
+  .then(async () => {
     app.start();
+    // по умолчанию человек попадает в слой для зрителя; редактор и запись — по ?editor, ?stage, ?scene, ?rec
+    const q = new URLSearchParams(location.search);
+    if (!['editor', 'stage', 'scene', 'rec'].some((k) => q.has(k))) {
+      const v = new Viewer(app);
+      (window as unknown as { __viewer: Viewer }).__viewer = v;
+      await v.start();
+    }
     (window as unknown as { __ready: boolean }).__ready = true;
   })
   .catch((e) => {

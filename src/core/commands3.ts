@@ -70,6 +70,7 @@ function* load(c: CmdCtx, file: string, cube: Cube): CmdGen {
   }
   cube.note = '';
   c.log(`Скрипт дождался «${file}»: спрашивал «загружено?» ${polls} раз`, 'ok', 'script');
+  c.e.emit({ type: 'custom', name: 'loadPolls', data: { file, polls } });
 }
 
 /** Приказ звуковому цеху. Пока цеха нет — импульс упирается в пустой блок. Возвращает: есть ли цех. */

@@ -18,6 +18,8 @@ export class FrameStats {
   readonly maxHistory = 600;
   /** последнее время отрисовки кадра, мс */
   lastRenderMs = 0;
+  /** время кадра уже засчитано в такт: если в одном кадре два такта, кадр рисовали один раз */
+  renderTaken = false;
   /** реальный интервал между кадрами показа (для счётчика к/с) */
   private frameTimes: number[] = [];
 
@@ -35,7 +37,10 @@ export class FrameStats {
     this.cur[phase] += ms;
   }
   endTick() {
-    this.cur.render += this.lastRenderMs;
+    if (!this.renderTaken) {
+      this.cur.render += this.lastRenderMs;
+      this.renderTaken = true;
+    }
     const total = sum(this.cur);
     this.history.push({ n: this.curN, ms: { ...this.cur }, total });
     if (this.history.length > this.maxHistory) this.history.shift();

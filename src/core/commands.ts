@@ -51,6 +51,7 @@ function* waitLoad(c: CmdCtx, file: string, cube: Cube): CmdGen {
   }
   cube.note = '';
   c.log(`Скрипт дождался «${file}»: спрашивал ${polls} раз`, 'ok', 'script');
+  c.e.emit({ type: 'custom', name: 'loadPolls', data: { file, polls } });
 }
 
 export const COMMANDS: Record<string, CommandDef> = {

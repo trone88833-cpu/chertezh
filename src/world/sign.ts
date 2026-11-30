@@ -66,7 +66,8 @@ export class HangingSign {
   /** ветер: порывы из нескольких медленных волн, днём сильнее */
   wind(t: number) {
     const p = this.ph;
-    const gust = Math.max(0, Math.sin(0.23 * t + p[0]) * 0.8 + Math.sin(0.61 * t + p[1]) * 0.5);
+    // порывы почти всё время, иногда затихает
+    const gust = Math.max(0, 0.55 + Math.sin(0.23 * t + p[0]) * 0.6 + Math.sin(0.61 * t + p[1]) * 0.4);
     return gust * (Math.sin(1.9 * t + p[2]) * 1.0 + Math.sin(3.3 * t + p[3]) * 0.55 + 0.35);
   }
 

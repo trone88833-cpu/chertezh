@@ -60,6 +60,17 @@ export class Level {
   build(kind: LevelKind, phys: Physics, seed: string) {
     // подписи живут в отдельном слое страницы — убираем их вручную, иначе остаются висеть
     this.root.traverse((o) => (o as { element?: Element }).element?.remove());
+    // старый уровень освобождаем из памяти видеокарты: иначе каждая перестройка мира её съедает
+    this.root.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.geometry) return;
+      m.geometry.dispose();
+      for (const mt of (Array.isArray(m.material) ? m.material : [m.material]) as (THREE.Material & { map?: THREE.Texture | null })[]) {
+        if (!mt) continue;
+        mt.map?.dispose();
+        mt.dispose();
+      }
+    });
     this.root.clear();
     this.entities = [];
     this.pingpong = null;

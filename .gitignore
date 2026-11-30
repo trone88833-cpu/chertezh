@@ -5,3 +5,4 @@ _frames/
 _records/
 *.log
 _downloads/
+reports/tg/*.png

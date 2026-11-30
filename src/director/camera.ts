@@ -25,6 +25,7 @@ export const CAM_POINTS: Record<string, CamPoint & { title: string }> = {
   retarget: { title: 'Две машины: низкий и высокий', pos: [-53.5, 3.8, -15.5], look: [-53.5, 0.95, -1.9], fov: 50 },
   retargetShort: { title: 'Низкий за рулём близко', pos: [-56.2, 1.75, -5.2], look: [-57.1, 1.05, -2.3], fov: 42 },
   retargetTall: { title: 'Высокий за рулём близко', pos: [-49.2, 1.85, -5.2], look: [-50.1, 1.15, -2.3], fov: 42 },
+  signClose: { title: 'Вывеска в метре', pos: [-8.0, 3.3, -6.8], look: [-9.2, 3.0, -8.2], fov: 44 },
   door: { title: 'Дверь седана', pos: [-14.6, 0.55, 7.0], look: [-14.4, 0.95, 2.2], fov: 42 },
   pond: { title: 'Пруд в парке', pos: [-9.5, 2.4, 15.5], look: [-15, 0.2, 21.5], fov: 48 },
   road0: { title: 'Дорога к тоннелю', pos: [2, 3.2, 1.5], look: [40, 2.5, 0], fov: 50 },
@@ -162,7 +163,8 @@ export class CameraRig {
   private applyShake() {
     let sx = 0,
       sy = 0;
-    this.shakes = this.shakes.filter((s) => this.t - s.t0 < s.len * 1.5);
+    // время камеры сбрасывается при загрузке мира — тряска «из будущего» (t0 > t) выбрасывается, иначе она бесконечна
+    this.shakes = this.shakes.filter((s) => this.t >= s.t0 && this.t - s.t0 < s.len * 1.5);
     for (const s of this.shakes) {
       const u = (this.t - s.t0) / s.len;
       const env = Math.exp(-u * 4);

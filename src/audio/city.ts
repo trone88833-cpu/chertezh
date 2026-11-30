@@ -43,7 +43,7 @@ export function quarterZones(): Zone[] {
   return [
     z('Парк', { k: 'коробка', min: V(-34, 0, 7.5), max: V(26, 6, 30) }, 12, [
       { prog: 'птица зоны', when: 'день без дождя', perMin: 16, y: [2, 5] },
-      { prog: 'сова', when: 'ночь', perMin: 4, y: [3, 6] },
+      { prog: 'сова', when: 'ночь', perMin: 7, y: [3, 6] },
     ]),
     z('Дворы за домами', { k: 'шар', c: V(-12, 1, -34), r: 12 }, 40, [
       { prog: 'лай', when: 'день', perMin: 10, burst: 3, vars: { далеко: true } },

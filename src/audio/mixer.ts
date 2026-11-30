@@ -325,7 +325,8 @@ export class SoundSystem implements TickSystem {
     es.steady = es.hist.length >= 12 && (hi - lo) / es.target < 0.025;
     es.picker.mode = es.mode;
     es.picker.advance(TICK, es.target, es.steady);
-    es.voice.gainDb = -3 + 5 * car.load + 4 * (car.rpm - 0.2);
+    // на холостых мотор тихий, под газом — громче
+    es.voice.gainDb = -10 + 8 * car.load + 6 * (car.rpm - 0.2);
     if (es.pending && this.loader.isLoaded(es.pending.file)) {
       const p = es.pending;
       es.pending = null;

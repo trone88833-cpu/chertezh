@@ -134,7 +134,7 @@ export const PROGRAMS: Record<string, ProgramDef> = {
     name: 'вывеска на ветру',
     cat: 'вывеска',
     bus: 'мир',
-    gainDb: -10,
+    gainDb: -6,
     ref: 1,
     max: 45,
     root: {

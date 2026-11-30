@@ -93,6 +93,13 @@ export class Loader implements TickSystem {
   }
 
   /** Заявка от исполнителя. Возвращает false, если файла нет на диске. */
+  /** выгрузить файл из памяти (чтобы загрузку можно было посмотреть ещё раз) */
+  unload(name: string) {
+    this.loaded.delete(name);
+    this.memory.blocks = this.memory.blocks.filter((b) => b.file !== name);
+    this.done = this.done.filter((r) => r.file.name !== name);
+  }
+
   request(e: Engine, name: string): boolean {
     if (this.loaded.has(name) || this.queue.find((q) => q.file.name === name)) return true;
     const f = this.disk.get(name);

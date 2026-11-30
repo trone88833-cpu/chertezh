@@ -45,6 +45,11 @@ export class SoundView {
   readonly audioBtn: HTMLButtonElement;
   audioState = 'колонки выключены — нажми «Включить звук»';
   private wave = new Map<string, Float32Array>();
+  /** где на холсте лежит очередь — чтобы понять, на какой столбик нажали */
+  private qLayout: { px: number; py: number; pw: number; ph: number; topW: number } | null = null;
+  /** выбранная нажатием заявка */
+  picked: { key: string; name: string; live: boolean; level: number; dist: number; pos: number; at: number } | null = null;
+  onPick: ((p: NonNullable<SoundView['picked']>) => void) | null = null;
 
   constructor(
     parent: HTMLElement,
@@ -67,6 +72,23 @@ export class SoundView {
     wrap.append(this.bar, area);
     parent.appendChild(wrap);
     this.c = new FitCanvas(area);
+    this.c.el.addEventListener('pointerup', (ev) => this.pick(ev));
+  }
+
+  private pick(ev: PointerEvent) {
+    const L = this.qLayout;
+    if (!L) return;
+    const r = this.c.el.getBoundingClientRect();
+    const x = ev.clientX - r.left,
+      y = ev.clientY - r.top;
+    if (x < L.px || x > L.px + L.pw || y < L.py - 10 || y > L.py + L.ph + 4) return;
+    const n = this.S.sorted.length;
+    const i = x < L.px + L.topW ? Math.floor(((x - L.px) / L.topW) * MAX_LIVE) : MAX_LIVE + Math.floor(((x - L.px - L.topW) / (L.pw - L.topW)) * Math.max(1, n - MAX_LIVE));
+    const v = this.S.sorted[Math.min(n - 1, Math.max(0, i))];
+    if (!v) return;
+    const file = v.loop ? (((this.S.time - v.t0) * v.rate) % (this.S.bank.dur(v.file) || 1)) : this.S.time - v.t0;
+    this.picked = { key: v.key, name: v.prog.name, live: v.live, level: v.level, dist: v.dist, pos: Math.max(0, file), at: performance.now() };
+    this.onPick?.(this.picked);
   }
 
   /** вкладки зон и музыки — только с этапа 5 */
@@ -111,6 +133,16 @@ export class SoundView {
     g.fillStyle = UI.bg;
     g.fillRect(0, 0, w, H);
     const S = this.S;
+    // узкий экран (телефон): одно окно вместо трёх — то, о чём сейчас речь
+    if (w < 640) {
+      this.qLayout = null;
+      if (this.prog === 'зоны') this.drawRequests(g, 12, 8, w - 24, H - 14);
+      else if (this.prog === 'музыка') this.drawMusic(g, 12, 8, w - 24, H - 14);
+      else if (this.prog === 'мотор') this.drawEngine(g, 12, 8, w - 24, H - 14, S.engines[0] ?? null);
+      else if (this.prog === 'вывеска') this.drawProgram(g, 12, 8, w - 24, H - 14);
+      else this.drawQueue(g, 12, 8, w - 24, H - 14);
+      return;
+    }
     const leftW = Math.floor(w * 0.5);
     const midW = Math.floor(w * 0.27);
     this.drawQueue(g, 12, 8, leftW - 20, H - 14);
@@ -134,7 +166,9 @@ export class SoundView {
     g.fillStyle = UI.dim;
     g.fillText(fit(g, `заявок ${n} · в колонках ${S.liveCount} · молча ${n - S.liveCount} · пересчёт каждые 15 мс, № ${S.mixFrames}`, w), x, y + 28);
     g.fillStyle = UI.faint;
-    g.fillText(fit(g, this.audioState, w), x, y + 43);
+    const pk = this.picked && performance.now() - this.picked.at < 9000 ? this.picked : null;
+    if (pk) g.fillStyle = pk.live ? UI.ok : UI.exec;
+    g.fillText(fit(g, pk ? `выбрано: ${pk.name} · ${Math.round(pk.dist)} м · ${Math.round(pk.level)} дБ · ${pk.live ? 'в колонках' : 'молчит, но движок помнит место в записи: ' + pk.pos.toFixed(1).replace('.', ',') + ' с'}` : this.audioState, w), x, y + 43);
     const px = x + 40,
       py = y + 56,
       pw = w - 42,
@@ -176,6 +210,7 @@ export class SoundView {
     g.textAlign = 'right';
     g.fillText(`${n} · остальные сжаты по ширине`, px + pw, py + ph + 11);
     g.textAlign = 'left';
+    this.qLayout = { px, py, pw, ph, topW };
     // отсечка: первые сто
     const cx = px + topW;
     g.strokeStyle = UI.exec;

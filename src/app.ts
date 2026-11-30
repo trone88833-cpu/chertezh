@@ -124,11 +124,14 @@ export class App implements GameWorld, MissionWorld {
   private soundView: SoundView | null = null;
   private soundPts!: SoundPoints;
   private soundZones!: SoundZones;
+  /** слой для зрителя (и что угодно ещё) подписывается на каждый кадр */
+  readonly frameHooks: ((dt: number) => void)[] = [];
+  private fogLight: THREE.Fog | null = null;
   readonly pipeline: FramePipeline;
   private frameView: FrameView | null = null;
   readonly bodies = new BodiesSystem();
   crowd: Crowd | null = null;
-  private limitView: LimitView | null = null;
+  limitView: LimitView | null = null;
   /** телефон: лучей нет */
   readonly phone = matchMedia('(pointer: coarse)').matches;
   private soundChip: HTMLButtonElement | null = null;
@@ -288,6 +291,8 @@ export class App implements GameWorld, MissionWorld {
     this.builds = [];
     this.ballHeld = false;
     this.systems.reset();
+    // лёгкий режим: 2 подшага физики; на этапе 7 мышцам манекенов нужно 4
+    this.physics.substeps = LIGHT && stage !== 7 ? 2 : 4;
     this.physics.reset();
     for (const c of this.cars) (c.tag as { element?: Element }).element?.remove();
     this.cars = [];
@@ -389,6 +394,15 @@ export class App implements GameWorld, MissionWorld {
     this.shell.right.tables.appendChild(h('div', 'empty', 'Таблицы данных появятся на этапе 2.'));
     this.shell.dock.streaming.innerHTML = '';
     this.shell.dock.streaming.appendChild(h('div', 'empty', 'Загрузчик, диск и память появятся на этапе 2.'));
+  }
+
+  /** мастерская: положить миссию в панель скрипта, не запуская */
+  loadMission(name: string, cubes: { cmd: string; args: Record<string, string> }[]) {
+    this.scriptPanel?.load({ name, stage: this.engine.stage, cubes });
+  }
+  /** мастерская: что сейчас собрано в панели скрипта */
+  missionDraft() {
+    return { name: this.scriptPanel?.name ?? 'миссия', cubes: this.scriptPanel?.draft ?? [] };
   }
 
   runScript(name?: string, cubes?: { cmd: string; args: Record<string, string> }[]) {
@@ -539,6 +553,7 @@ export class App implements GameWorld, MissionWorld {
     if (this.soundView) return;
     this.soundView = new SoundView(this.shell.dock.sound, this.sound);
     this.soundView.audioBtn.onclick = () => this.toggleAudio();
+    this.soundView.onPick = (p) => this.engine.emit({ type: 'custom', name: 'soundPick', data: p });
     this.refreshAudio();
   }
   private clearSoundPanel() {
@@ -845,6 +860,11 @@ export class App implements GameWorld, MissionWorld {
     this.level.farHouses?.update(this.view.camera.position, dt, this.pipeline.enabled, this.pipeline.opts.slowLod);
     const P = this.tables.погода;
     this.view.setWeather(e.stage >= 5 && P.время === 'ночь', e.stage >= 5 && P.дождь === 'да');
+    // лёгкий режим: кадр одним проходом, туман — обычный туман библиотеки (переключается так же, как в кадре по слоям)
+    if (!this.pipeline.enabled && e.stage >= 6 && P.время === 'день' && P.дождь === 'нет') {
+      if (!this.fogLight) this.fogLight = new THREE.Fog('#c3ccd6', 25, 170);
+      this.view.scene.fog = this.pipeline.opts.fog ? this.fogLight : null;
+    }
     this.view.updateRain(e.vt);
     this.out?.setRunning(engineDt > 0 && !e.midTick && e.stage >= 4 && !this.recording);
     this.physics.sync(e.alpha);
@@ -864,6 +884,7 @@ export class App implements GameWorld, MissionWorld {
     this.view.focus.copy(this.rig.look);
     const renderMs = this.view.render();
     e.stats.lastRenderMs = renderMs;
+    e.stats.renderTaken = false;
     const info = this.view.renderer.info.render;
     this.lastCalls = info.calls;
     this.lastTris = info.triangles;
@@ -882,6 +903,7 @@ export class App implements GameWorld, MissionWorld {
       this.soundPts.update(e.stage >= 4 ? this.sound : null);
       this.soundZones.update(this.view.camera.position);
     }
+    for (const f of this.frameHooks) f(dt);
     this.shell.vpInfo.textContent = `Перспектива · Освещение: солнце и небо\nкадр ${num(renderMs)} мс · ${Math.round(e.stats.fps())} к/с · ${this.lastCalls} команд · ${this.lastTris.toLocaleString('ru-RU')} треуг.`;
   }
 
