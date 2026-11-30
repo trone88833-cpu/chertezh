@@ -3,7 +3,7 @@
 // и отдаёт миру положения между тактами для плавной картинки.
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
-import { TICK } from '../config';
+import { LIGHT, TICK } from '../config';
 import type { Engine, TickSystem } from './engine';
 
 export type PhysBody = {
@@ -29,7 +29,8 @@ export class Physics implements TickSystem {
   readonly phase = 'physics' as const;
   world!: RAPIER.World;
   readonly bodies: PhysBody[] = [];
-  substeps = 4;
+  /** подшагов на такт: на ПК 4, в лёгком режиме 2 */
+  substeps = LIGHT ? 2 : 4;
   /** вызывается перед каждым подшагом (удары ракеткой, газ машины) */
   beforeStep: ((dt: number) => void)[] = [];
   afterStep: ((dt: number) => void)[] = [];

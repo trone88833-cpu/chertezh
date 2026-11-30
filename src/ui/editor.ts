@@ -3,8 +3,10 @@
 import { ENGINE_NAME, ENGINE_NAME_NOTE, MAX_BUILT_STAGE, STAGES } from '../config';
 import { button, h, select } from './dom';
 
-export type DockTab = 'systems' | 'profiler' | 'frame' | 'streaming' | 'sound' | 'console';
-const TAB_RU: Record<DockTab, string> = { systems: 'Системы', profiler: 'Профайлер', frame: 'Кадр', streaming: 'Загрузка и память', sound: 'Звук', console: 'Консоль' };
+export type DockTab = 'script' | 'tables' | 'systems' | 'profiler' | 'frame' | 'limit' | 'streaming' | 'sound' | 'console';
+const TAB_RU: Record<DockTab, string> = { script: 'Скрипт', tables: 'Таблицы', systems: 'Системы', profiler: 'Профайлер', frame: 'Кадр', limit: 'Предел', streaming: 'Загрузка и память', sound: 'Звук', console: 'Консоль' };
+/** на телефоне боковых колонок нет: «Скрипт» и «Таблицы» переезжают во вкладки снизу */
+const PHONE = typeof matchMedia !== 'undefined' && matchMedia('(max-width: 820px)').matches;
 
 export class EditorShell {
   readonly root: HTMLElement;
@@ -106,6 +108,7 @@ export class EditorShell {
     const pages = {} as Record<DockTab, HTMLElement>;
     for (const t of Object.keys(TAB_RU) as DockTab[]) {
       const b = button(TAB_RU[t], '', 'tab');
+      if ((t === 'script' || t === 'tables') && !PHONE) b.style.display = 'none';
       b.onclick = () => this.setTab(t);
       tabs.appendChild(b);
       this.tabBtns.set(t, b);
@@ -134,6 +137,12 @@ export class EditorShell {
     this.right = { props: pProps.body, tables: pTables.body, tablesPanel: pTables.el };
     this.dock = pages;
     this.tb = { stages, stageTitle, play, step, speed, tempo, scene, take, cam, clean };
+    if (PHONE) {
+      pages.script.appendChild(pScript.body);
+      pages.tables.appendChild(pTables.body);
+      pScript.body.classList.add('phone-page');
+      pTables.body.classList.add('phone-page');
+    }
     this.setTab('systems');
   }
 

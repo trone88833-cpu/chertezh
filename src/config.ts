@@ -81,7 +81,10 @@ export const STAGES: { n: number; tag: string; title: string }[] = [
 ];
 
 /** Сколько этапов построено в этой версии кода. Выше — переключатель не пускает. */
-export const MAX_BUILT_STAGE = 7;
+export const MAX_BUILT_STAGE = 8;
+
+/** Лёгкий режим для телефона (и Telegram): меньше точек на экране, меньше звуков, без лучей и пруда. ?light=1 — включить на ПК. */
+export const LIGHT = typeof location !== 'undefined' && (new URLSearchParams(location.search).get('light') === '1' || (typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches));
 
 export const FONT_UI = '"Inter", system-ui, sans-serif';
 export const FONT_MONO = '"JetBrains Mono", ui-monospace, monospace';

@@ -7,7 +7,7 @@
 //   • остальные звучат «молча»: цех помнит, с какого места они бы играли, и если такая заявка
 //     станет громче, она вступит ровно с нужного места.
 import * as THREE from 'three';
-import { TICK } from '../config';
+import { LIGHT, TICK } from '../config';
 import type { Engine, TickSystem } from '../core/engine';
 import type { WorkshopId } from '../config';
 import { Rng } from '../core/rng';
@@ -23,7 +23,8 @@ import { BUSES, PROGRAMS, resetPrograms, resolve, type Bus, type ProgramDef, typ
 /** пересчёт очереди — каждые 15 мс времени движка */
 export const MIX_STEP = 0.015;
 /** столько звуков одновременно идёт в колонки */
-export const MAX_LIVE = 100;
+/** в лёгком режиме (телефон) — 32 */
+export const MAX_LIVE = LIGHT ? 32 : 100;
 /** тише этого в колонки не пускаем совсем, дБ */
 export const LIVE_FLOOR_DB = -90;
 

@@ -20,8 +20,8 @@ export class Walker {
   onStep: ((e: StepEvent) => void) | null = null;
   private heading = 0;
 
-  constructor(parent: THREE.Object3D, path: { p: [number, number]; run: boolean }[]) {
-    this.man = new Mannequin({ height: 1.78, label: 'Прохожий', color: '#c2bdb4' });
+  constructor(parent: THREE.Object3D, path: { p: [number, number]; run: boolean }[], label: string | null = 'Прохожий') {
+    this.man = new Mannequin({ height: 1.78, label: label ?? undefined, color: '#c2bdb4' });
     parent.add(this.man);
     for (let i = 0; i < path.length; i++) {
       const a = new THREE.Vector3(path[i].p[0], 0, path[i].p[1]);

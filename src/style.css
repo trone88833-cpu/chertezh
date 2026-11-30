@@ -447,8 +447,8 @@ canvas.fit {
 /* узкий экран (телефон): одна колонка */
 @media (max-width: 820px) {
   .editor {
-    grid-template-columns: 1fr;
-    grid-template-rows: auto 1fr 38vh;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) 44vh;
     grid-template-areas:
       'top'
       'view'
@@ -468,6 +468,43 @@ canvas.fit {
   }
   .stage-title {
     display: none;
+  }
+  .grp {
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  .toolbar {
+    gap: 6px;
+  }
+  .toolbar select {
+    max-width: calc(100vw - 130px);
+    min-width: 0;
+  }
+  .brand span {
+    display: none;
+  }
+  .tabs {
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+  }
+  .tab {
+    white-space: nowrap;
+    flex: none;
+    padding: 0 10px;
+  }
+  .vp-info {
+    display: none;
+  }
+  .vp-tools {
+    left: 6px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .phone-page {
+    position: absolute;
+    inset: 0;
+    overflow: auto;
   }
 }
 

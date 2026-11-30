@@ -50,7 +50,10 @@ import { FrameView } from './ui/frameview';
 import { BodiesSystem } from './core/bodies';
 import { PhysDummy } from './world/ragdoll';
 import { RetargetDemo } from './world/retarget';
-import { bindBodies } from './core/commands3';
+import { bindBodies, bindLimit } from './core/commands3';
+import { Crowd } from './world/crowd';
+import { LimitView } from './ui/limitview';
+import { LIGHT } from './config';
 
 /** Цех «Кадр» в такте: готовит список того, что видно (настоящая работа, её время идёт в профайлер). */
 class RenderPrep implements TickSystem {
@@ -124,6 +127,8 @@ export class App implements GameWorld, MissionWorld {
   readonly pipeline: FramePipeline;
   private frameView: FrameView | null = null;
   readonly bodies = new BodiesSystem();
+  crowd: Crowd | null = null;
+  private limitView: LimitView | null = null;
   /** телефон: лучей нет */
   readonly phone = matchMedia('(pointer: coarse)').matches;
   private soundChip: HTMLButtonElement | null = null;
@@ -138,6 +143,20 @@ export class App implements GameWorld, MissionWorld {
     bindMission(this);
     bindSound(this.sound);
     bindBodies(this.bodies);
+    bindLimit({
+      add: (n) => {
+        if (!this.crowd) return 0;
+        this.limitSample();
+        return this.crowd.add(n, this.anim.walkers);
+      },
+      sample: () => {
+        const a = this.engine.stats.average(30);
+        return { n: this.crowd?.people.length ?? 0, total: a.total };
+      },
+      overflow: (n) => {
+        if (this.limitView) this.limitView.overflowAt = n;
+      },
+    });
     this.shell = new EditorShell(mount);
     this.view = new View(this.shell.canvas, this.shell.viewport);
     this.rig = new CameraRig(this.view.camera, this.shell.canvas);
@@ -255,7 +274,8 @@ export class App implements GameWorld, MissionWorld {
 
   resize() {
     const r = this.shell.viewport.getBoundingClientRect();
-    this.view.resize(Math.max(2, Math.floor(r.width)), Math.max(2, Math.floor(r.height)), Math.min(window.devicePixelRatio || 1, 2));
+    // лёгкий режим: не больше одной точки картинки на точку экрана
+    this.view.resize(Math.max(2, Math.floor(r.width)), Math.max(2, Math.floor(r.height)), Math.min(window.devicePixelRatio || 1, LIGHT ? 1 : 2));
   }
 
   /** Загрузить этап с нуля: цеха, уровень, физику, время. */
@@ -298,14 +318,21 @@ export class App implements GameWorld, MissionWorld {
     } else this.clearStagePanels();
     if (stage >= 3 && kind === 'quarter') this.setupMission();
     if (stage >= 4 && kind === 'quarter') this.setupSound(seed);
-    if (stage >= 7 && kind === 'quarter') this.setupBodies();
+    // пробные тела этапа 7 — только на этапе 7: на этапе 8 меряем людей толпы
+    if (stage === 7 && kind === 'quarter') this.setupBodies();
+    this.crowd = null;
+    if (stage >= 8 && kind === 'quarter') this.crowd = new Crowd(this.physics, this.level.root, (s) => this.sound.play('шаги', s.pos, { бежит: s.running, поверхность: s.surface }, 'прохожий из толпы', null, false));
+    if (stage >= 8) this.ensureLimitPanel();
+    else this.clearLimitPanel();
+    if (LIGHT) this.pipeline.opts = { ...this.pipeline.opts, pond: false, rays: false, flare: false, ca: false };
     if (stage >= 4) {
       this.engine.tempo = 'real';
       this.ensureSoundPanel();
     } else this.clearSoundPanel();
     this.setSoundLayer(stage >= 4 && stage < 6);
-    this.pipeline.enabled = stage >= 6;
-    if (stage >= 6) this.ensureFramePanel();
+    // в лёгком режиме (телефон) кадр рисуется одним проходом — слои, отражения и лучи только на ПК
+    this.pipeline.enabled = stage >= 6 && !LIGHT;
+    if (stage >= 6 && !LIGHT) this.ensureFramePanel();
     else this.clearFramePanel();
     this.soundView?.setStage(stage);
     if (stage >= 5 && kind === 'quarter') this.setupCity(seed);
@@ -428,6 +455,27 @@ export class App implements GameWorld, MissionWorld {
     this.console.add('Тела: два манекена из 14 кусков (кукла и с мышцами), одна запись «сесть и взять руль» на низком и высоком.', 'ok');
   }
 
+/** замер для окна «Предел»: среднее за секунду при нынешнем числе людей */
+  limitSample() {
+    if (!this.limitView) return;
+    const a = this.engine.stats.average(30);
+    this.limitView.samples.push({ n: this.crowd?.people.length ?? 0, ms: { ...a.ms }, total: a.total, fps: this.engine.stats.fps() });
+  }
+  private ensureLimitPanel() {
+    if (!this.limitView) this.limitView = new LimitView(this.shell.dock.limit);
+    this.limitView.samples = [];
+    this.limitView.overflowAt = 0;
+    const gl = this.view.renderer.getContext();
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const gpu = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : '';
+    this.limitView.device = `${LIGHT ? 'лёгкий режим (телефон)' : 'ПК'} · ${this.view.w}×${this.view.h}${gpu ? ' · ' + gpu.replace(/ANGLE \(|\)|Direct3D11.*$/g, '').slice(0, 60) : ''}`;
+  }
+  private clearLimitPanel() {
+    this.limitView = null;
+    this.shell.dock.limit.innerHTML = '';
+    this.shell.dock.limit.appendChild(h('div', 'empty', 'Предел — на этапе 8: добавляем людей, пока кадр помещается в 33 мс.'));
+  }
+
   private ensureFramePanel() {
     if (this.frameView) return;
     this.frameView = new FrameView(this.shell.dock.frame, this.pipeline, this.phone);
@@ -435,7 +483,7 @@ export class App implements GameWorld, MissionWorld {
   private clearFramePanel() {
     this.frameView = null;
     this.shell.dock.frame.innerHTML = '';
-    this.shell.dock.frame.appendChild(h('div', 'empty', 'Кадр по слоям появится на этапе 6. До этого движок рисует всё сразу одной командой библиотеки.'));
+    this.shell.dock.frame.appendChild(h('div', 'empty', LIGHT ? 'Лёгкий режим (телефон): кадр рисуется одним проходом. Кадр по слоям, отражения и лучи — на ПК.' : 'Кадр по слоям появится на этапе 6. До этого движок рисует всё сразу одной командой библиотеки.'));
   }
   /** сцена лучей: седан тёмный (строка таблицы), водитель и напарник стоят за камерой — в кадре их нет */
   raysSetup() {
@@ -828,6 +876,7 @@ export class App implements GameWorld, MissionWorld {
     this.streamView?.draw();
     this.soundView?.draw();
     this.frameView?.draw();
+    this.limitView?.draw();
     this.outliner.render(this.level.entities);
     if (this.view.layers.sound) {
       this.soundPts.update(e.stage >= 4 ? this.sound : null);

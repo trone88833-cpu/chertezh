@@ -31,6 +31,12 @@ export function bindMission(w: MissionWorld) {
 }
 let S: SoundSystem | null = null;
 let B: BodiesSystem | null = null;
+/** предел (этап 8): добавить людей, снять замер, отметить переполнение */
+export type LimitApi = { add: (n: number) => number; sample: () => { n: number; total: number }; overflow: (n: number) => void };
+let LIM: LimitApi | null = null;
+export function bindLimit(l: LimitApi) {
+  LIM = l;
+}
 /** цех «Тела» (с этапа 7) */
 export function bindBodies(b: BodiesSystem) {
   B = b;
@@ -481,3 +487,44 @@ PRESETS.push({
     { cmd: 'play_clip', args: { подгонка: 'вкл' } },
   ],
 });
+
+// ───────── этап 8: предел ─────────
+Object.assign(COMMANDS, {
+  crowd_until_limit: {
+    id: 'crowd_until_limit',
+    title: 'Добавляй людей, пока кадр помещается',
+    stage: 8,
+    ws: 'exec',
+    native: 'число прохожих обычно задаёт сам движок (бюджет населения); здесь — проверка нашего предела',
+    args: [{ key: 'по', label: 'по', options: () => ['10', '20'] }],
+    *run(c: CmdCtx, a: Record<string, string>, cube: Cube) {
+      yield* c.send('script', 'exec');
+      if (!LIM) {
+        cube.status = 'fail';
+        return;
+      }
+      const step = Number(a.по);
+      let over = 0;
+      let n = 0;
+      for (let round = 0; round < 60; round++) {
+        // секунду смотрим, сколько стоит такт при этом числе людей
+        for (let i = 0; i < 40; i++) {
+          cube.note = `людей ${n} · такт ${LIM.sample().total.toFixed(1).replace('.', ',')} мс`;
+          yield WAIT;
+        }
+        const s = LIM.sample();
+        if (s.total > 33.3) {
+          if (over === 0) {
+            LIM.overflow(n);
+            c.log(`Предел: при ${n} людях такт ${s.total.toFixed(1).replace('.', ',')} мс — кадр больше не помещается в 33,3 мс, картинка начинает дёргаться`, 'err', 'exec');
+          }
+          over++;
+          if (over >= 2) break;
+        }
+        n = LIM.add(step);
+      }
+      cube.note = '';
+    },
+  },
+});
+PRESETS.push({ name: 'Толпа', stage: 8, cubes: [{ cmd: 'crowd_until_limit', args: { по: '10' } }] });

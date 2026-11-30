@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 import type { FramePipeline } from './frame/pipeline';
+import { LIGHT } from '../config';
 
 /** Слои: мир и отладочные наложения можно включать отдельно. */
 export const LAYER = {
@@ -69,7 +70,7 @@ export class View {
     this.setSun(38, 205);
 
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(4096, 4096);
+    this.sun.shadow.mapSize.set(LIGHT ? 1024 : 4096, LIGHT ? 1024 : 4096);
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.03;
     const sc = this.sun.shadow.camera;

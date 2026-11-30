@@ -344,6 +344,15 @@ export const SCENES: SceneDef[] = [
       { t: 10.8, run: (a) => a.rig.goTo(P.retargetTall, 0.8) },
     ],
   },
+  {
+    id: 's8-crowd',
+    title: 'Этап 8 · Предел: людей больше, пока кадр помещается',
+    stage: 8,
+    duration: 90,
+    world: 'quarter',
+    setup: (a) => (a.shell.setTab('limit'), a.rig.cut({ pos: [-6, 26, 30], look: [-4, 0, 2], fov: 50 })),
+    cues: [{ t: 0.5, run: (a) => a.runScript(preset('Толпа').name, preset('Толпа').cubes) }],
+  },
 ];
 
 export function sceneById(id: string) {

@@ -3,10 +3,11 @@
 // кварталов и дальний поток машин за краем карты.
 import * as THREE from 'three';
 import { Rng } from '../core/rng';
+import { LIGHT } from '../config';
 import { HOUSE, SHOWROOM, PARK_TABLE, type Level } from '../world/level';
 import type { SoundSystem } from './mixer';
 
-export const CRICKETS = 860;
+export const CRICKETS = LIGHT ? 300 : 860;
 
 export function placeQuarterSounds(S: SoundSystem, level: Level, seed: string) {
   const rng = new Rng(seed + ':расстановка звуков');
