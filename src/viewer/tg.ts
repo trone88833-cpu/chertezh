@@ -7,6 +7,8 @@
 import { ENGINE_NAME } from '../config';
 
 type TgWebApp = {
+  version?: string;
+  isVersionAtLeast?(v: string): boolean;
   ready(): void;
   expand(): void;
   initDataUnsafe?: { user?: { first_name?: string }; start_param?: string };
@@ -40,13 +42,33 @@ export async function initTelegram(): Promise<TgWebApp | null> {
   });
   tg = (window as unknown as { Telegram?: { WebApp?: TgWebApp } }).Telegram?.WebApp ?? null;
   if (tg) {
-    tg.ready();
-    tg.expand();
-    tg.setHeaderColor?.('#16181c');
-    tg.setBackgroundColor?.('#16181c');
-    tg.disableVerticalSwipes?.();
+    // старые версии Telegram часть методов не знают и бросают ошибку — приложение от этого падать не должно
+    safe(() => tg!.ready());
+    safe(() => tg!.expand());
+    if (atLeast('6.1')) safe(() => tg!.setHeaderColor?.('#16181c'));
+    if (atLeast('6.1')) safe(() => tg!.setBackgroundColor?.('#16181c'));
+    if (atLeast('7.7')) safe(() => tg!.disableVerticalSwipes?.());
   }
   return tg;
+}
+
+function safe(f: () => void) {
+  try {
+    f();
+  } catch {
+    /* метод не поддержан этой версией Telegram */
+  }
+}
+function atLeast(v: string) {
+  try {
+    return !!tg?.isVersionAtLeast?.(v);
+  } catch {
+    return false;
+  }
+}
+/** облако Telegram — с версии 6.9; раньше вызов бросает WebAppMethodUnsupported */
+function cloud() {
+  return tg?.CloudStorage && atLeast('6.9') ? tg.CloudStorage : null;
 }
 
 export function userName(): string {
@@ -69,8 +91,16 @@ export async function loadProgress<T>(): Promise<T | null> {
       return null;
     }
   };
-  if (tg?.CloudStorage) {
-    const v = await new Promise<string | undefined>((res) => tg!.CloudStorage!.getItem(KEY, (_e, val) => res(val)));
+  const cs = cloud();
+  if (cs) {
+    const v = await new Promise<string | undefined>((res) => {
+      try {
+        cs.getItem(KEY, (_e, val) => res(val));
+      } catch {
+        res(undefined);
+      }
+      setTimeout(() => res(undefined), 3000); // облако не ответило — берём сохранённое в браузере
+    });
     const p = parse(v);
     if (p) return p;
   }
@@ -88,7 +118,9 @@ export function saveProgress(p: unknown) {
   } catch {
     /* приватный режим браузера — без сохранения */
   }
-  tg?.CloudStorage?.setItem(KEY, s.slice(0, 4000));
+  // в облаке Telegram значение до 4096 знаков; прогресс короче, а обрезанный JSON всё равно не прочитался бы
+  const cs = cloud();
+  if (cs && s.length <= 4096) safe(() => cs.setItem(KEY, s));
 }
 
 /** ссылка на приложение (с миссией или без) */
@@ -101,25 +133,33 @@ export function appLink(param = '') {
 /** «Поделиться»: окно отправки Telegram (t.me/share), без сервера */
 export function share(text: string, param = '') {
   const url = `https://t.me/share/url?url=${encodeURIComponent(appLink(param))}&text=${encodeURIComponent(text)}`;
-  if (tg?.openTelegramLink) tg.openTelegramLink(url);
-  else window.open(url, '_blank', 'noopener');
+  if (tg?.openTelegramLink) {
+    try {
+      tg.openTelegramLink(url);
+    } catch {
+      window.open(url, '_blank', 'noopener');
+    }
+  } else window.open(url, '_blank', 'noopener');
   return url;
 }
 
 export function haptic(kind: 'success' | 'light' = 'light') {
-  if (kind === 'success') tg?.HapticFeedback?.notificationOccurred('success');
-  else tg?.HapticFeedback?.impactOccurred('light');
+  if (!atLeast('6.1')) return;
+  safe(() => (kind === 'success' ? tg?.HapticFeedback?.notificationOccurred('success') : tg?.HapticFeedback?.impactOccurred('light')));
 }
 
 let backFn: (() => void) | null = null;
 export function backButton(fn: (() => void) | null) {
-  if (!tg?.BackButton) return;
-  if (backFn) tg.BackButton.offClick(backFn);
-  backFn = fn;
-  if (fn) {
-    tg.BackButton.onClick(fn);
-    tg.BackButton.show();
-  } else tg.BackButton.hide();
+  const bb = tg?.BackButton;
+  if (!bb || !atLeast('6.1')) return;
+  safe(() => {
+    if (backFn) bb.offClick(backFn);
+    backFn = fn;
+    if (fn) {
+      bb.onClick(fn);
+      bb.show();
+    } else bb.hide();
+  });
 }
 
 export const APP_TITLE = ENGINE_NAME;
