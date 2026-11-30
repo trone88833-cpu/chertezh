@@ -54,6 +54,8 @@ export class SoundPoints {
     const counts = [0, 0];
     if (S) {
       for (const v of S.voices) {
+        // музыка, радио, дождь вокруг слушателя — без места в мире, значка нет
+        if (v.prog.flat) continue;
         const k = v.live ? 0 : 1;
         if (counts[k] >= MAX) continue;
         const geo = sets[k].geometry;

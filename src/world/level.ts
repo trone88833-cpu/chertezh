@@ -8,6 +8,7 @@ import { asphalt, concrete, facade, glass, grass, prototypeFloor, std } from '..
 import { LAYER, setLayer } from '../viz/view';
 import { PingPong } from './pingpong';
 import { Rng } from '../core/rng';
+import { FarHouses } from './farhouses';
 
 export type Entity = {
   name: string;
@@ -33,6 +34,13 @@ export class Level {
   glassGroup: THREE.Group | null = null;
   /** где стоят деревья (на них живут птицы звукового цеха) */
   trees: THREE.Vector3[] = [];
+  /** пруд в парке (этап 6: отражение 240×120 вверх ногами) */
+  pond: THREE.Mesh | null = null;
+  /** тоннель на дороге (этап 6: привыкание глаза) */
+  tunnel: { min: THREE.Vector3; max: THREE.Vector3 } | null = null;
+  farHouses: FarHouses | null = null;
+  /** коробки для лучей: дома, контейнер, тоннель */
+  rayBoxes: { min: THREE.Vector3; max: THREE.Vector3; grey: number }[] = [];
   /** железные контейнеры (гудят от громкого звука, этап 5) */
   containers: THREE.Vector3[] = [];
   private grid: THREE.GridHelper;
@@ -59,6 +67,10 @@ export class Level {
     this.glassGroup = null;
     this.trees = [];
     this.containers = [];
+    this.pond = null;
+    this.tunnel = null;
+    this.farHouses = null;
+    this.rayBoxes = [];
     this.kind = kind;
     this.grid.visible = kind !== 'quarter';
     // земля — неподвижное тело физики
@@ -77,8 +89,9 @@ export class Level {
     }
   }
 
-  private box(w: number, h: number, d: number, mat: THREE.Material, x: number, y: number, z: number, name = '') {
+  private box(w: number, h: number, d: number, mat: THREE.Material, x: number, y: number, z: number, name = '', kind = 'дом') {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    m.userData.kind = kind;
     m.position.set(x, y, z);
     m.castShadow = m.receiveShadow = true;
     if (name) m.name = name;
@@ -92,17 +105,20 @@ export class Level {
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200).rotateX(-Math.PI / 2), grass(60));
     ground.receiveShadow = true;
     ground.name = 'Земля';
+    ground.userData.kind = 'земля';
     this.root.add(ground);
     const road = new THREE.Mesh(new THREE.PlaneGeometry(140, 8).rotateX(-Math.PI / 2), asphalt(24));
     road.position.y = 0.01;
     road.receiveShadow = true;
     road.name = 'Дорога';
+    road.userData.kind = 'дорога';
     this.root.add(road);
     const walk = concrete(8, '#a6a49d');
     for (const sz of [-1, 1]) {
       const sw = new THREE.Mesh(new THREE.BoxGeometry(140, 0.14, 3), walk);
       sw.position.set(0, 0.07, sz * 5.5);
       sw.receiveShadow = true;
+      sw.userData.kind = 'дорога';
       this.root.add(sw);
     }
     const white = std('#e9e8e2', 0.6);
@@ -195,6 +211,7 @@ export class Level {
     // железный контейнер у дороги — отзывается гулом на громкий звук
     const cMat = std('#3f6b4a', 0.55, 0.5);
     const cont = new THREE.Group();
+    cont.userData.kind = 'железо';
     const body = new THREE.Mesh(new THREE.BoxGeometry(6, 2.6, 2.4), cMat);
     body.position.y = 1.3;
     body.castShadow = body.receiveShadow = true;
@@ -224,10 +241,11 @@ export class Level {
       [8, 11],
       [22, 13],
     ]) {
-      this.box(0.3, 2.6, 0.3, trunk, tx, 1.3, tz);
+      this.box(0.3, 2.6, 0.3, trunk, tx, 1.3, tz, '', 'дерево');
       const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(1.7, 1), leaves);
       crown.position.set(tx, 3.6, tz);
       crown.castShadow = true;
+      crown.userData.kind = 'дерево';
       this.root.add(crown);
       this.trees.push(new THREE.Vector3(tx, 0, tz));
     }
@@ -250,5 +268,46 @@ export class Level {
     trunks.castShadow = crowns.castShadow = true;
     crowns.receiveShadow = true;
     this.root.add(trunks, crowns);
+    trunks.userData.kind = crowns.userData.kind = 'дерево';
+
+    // пруд в парке — у него отражение квартала маленькой перевёрнутой картинкой (этап 6)
+    const pond = new THREE.Mesh(new THREE.CircleGeometry(1, 48).rotateX(-Math.PI / 2), std('#2b4a57', 0.08, 0));
+    pond.scale.set(4.2, 1, 2.8);
+    pond.position.set(-15, 0.03, 21.5);
+    pond.receiveShadow = true;
+    pond.userData.kind = 'вода';
+    pond.name = 'Пруд';
+    this.root.add(pond);
+    const rim = new THREE.Mesh(new THREE.RingGeometry(1, 1.08, 48).rotateX(-Math.PI / 2), std('#8f8a7e', 0.9));
+    rim.scale.set(4.2, 1, 2.8);
+    rim.position.set(-15, 0.04, 21.5);
+    rim.userData.kind = 'земля';
+    this.root.add(rim);
+    this.pond = pond;
+    this.entities.push({ name: 'Пруд', type: 'вода: отражение 240×120', obj: pond, info: () => [['отражение', '240 × 120 точек, вверх ногами'], ['размер', '8,4 × 5,6 м']] });
+
+    // тоннель на дороге — из темноты на свет глаз привыкает быстрее, чем со света в темноту
+    const tMat = concrete(6, '#8d8b85');
+    const T = { x0: 34, x1: 58, h: 5.2 };
+    const tl = T.x1 - T.x0;
+    const tx = (T.x0 + T.x1) / 2;
+    this.box(tl, T.h, 0.6, tMat, tx, T.h / 2, -4.9, 'Тоннель');
+    this.box(tl, T.h, 0.6, tMat, tx, T.h / 2, 4.9);
+    const roof = this.box(tl, 0.7, 10.4, tMat, tx, T.h + 0.35, 0);
+    for (const sz of [-1, 1]) W.createCollider(RAPIER.ColliderDesc.cuboid(tl / 2, T.h / 2, 0.3).setTranslation(tx, T.h / 2, sz * 4.9));
+    this.tunnel = { min: new THREE.Vector3(T.x0 + 0.2, -1, -4.65), max: new THREE.Vector3(T.x1 - 0.2, T.h + 0.05, 4.65) };
+    this.entities.push({ name: 'Тоннель', type: 'бетон', obj: roof, info: () => [['длина', `${tl} м`], ['внутри', 'свет неба почти не попадает']] });
+
+    // дальние дома: кольцо вокруг квартала, у каждого простая и подробная версия
+    this.farHouses = new FarHouses(this.root);
+    this.rayBoxes = [
+      { min: new THREE.Vector3(H.x - H.w / 2, 0, H.z - H.d / 2), max: new THREE.Vector3(H.x + H.w / 2, H.h, H.z + H.d / 2), grey: 0.62 },
+      { min: new THREE.Vector3(S.x - S.w / 2, 0, S.z - S.d / 2), max: new THREE.Vector3(S.x + S.w / 2, S.h, S.glassZ - 0.2), grey: 0.75 },
+      { min: new THREE.Vector3(22, 0, 8.6), max: new THREE.Vector3(28, 2.6, 11), grey: 0.2 },
+      { min: new THREE.Vector3(T.x0, 0, -5.2), max: new THREE.Vector3(T.x1, T.h, -4.6), grey: 0.5 },
+      { min: new THREE.Vector3(T.x0, 0, 4.6), max: new THREE.Vector3(T.x1, T.h, 5.2), grey: 0.5 },
+      { min: new THREE.Vector3(T.x0, T.h, -5.2), max: new THREE.Vector3(T.x1, T.h + 0.7, 5.2), grey: 0.5 },
+      ...this.farHouses.boxes(),
+    ];
   }
 }

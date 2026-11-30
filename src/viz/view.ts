@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
+import type { FramePipeline } from './frame/pipeline';
 
 /** Слои: мир и отладочные наложения можно включать отдельно. */
 export const LAYER = {
@@ -22,6 +23,11 @@ export class View {
   readonly hemi = new THREE.HemisphereLight('#c9d8f0', '#5a5044', 0.22);
   readonly sunDir = new THREE.Vector3();
   private sky: Sky;
+  /** кадр по слоям (этап 6); выключен — рисуем обычным способом, всё сразу */
+  pipeline: FramePipeline | null = null;
+  get skyMaterial() {
+    return this.sky.material;
+  }
   private envRT: THREE.WebGLRenderTarget | null = null;
   transparent = false;
   layers: Record<LayerName, boolean> = { world: true, debug: false, helpers: true, sound: false };
@@ -198,6 +204,14 @@ export class View {
     // тени строим вокруг точки, куда смотрит камера
     this.sun.target.position.copy(this.focus);
     this.sun.position.copy(this.focus).addScaledVector(this.lightDir, 80);
+    if (this.pipeline?.enabled) {
+      this.renderer.info.reset();
+      const overlay = (['debug', 'helpers', 'sound'] as LayerName[]).filter((k) => this.layers[k]).map((k) => LAYER[k]);
+      const ms = this.pipeline.render({ scene: this.scene, camera: this.camera, sky: this.sky, sunDir: this.lightDir, sun: this.sun, hemi: this.hemi, focus: this.focus, envIntensity: this.scene.environmentIntensity, fog: this.scene.fog as THREE.Fog | null, overlayLayers: overlay });
+      this.labels.domElement.style.display = this.labelsOn ? '' : 'none';
+      if (this.labelsOn) this.labels.render(this.scene, this.camera);
+      return ms;
+    }
     const gl = this.renderer.getContext();
     gl.finish();
     this.renderer.info.reset();

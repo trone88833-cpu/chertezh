@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import type { Zone } from '../audio/city';
 import { LAYER, setLayer } from './view';
 
-type Item = { zone: Zone; mat: THREE.LineBasicMaterial; dot: THREE.Mesh | null };
+type Item = { zone: Zone; mat: THREE.LineBasicMaterial; dot: THREE.Points | null };
 
 export class SoundZones {
   readonly group = new THREE.Group();
@@ -22,7 +22,7 @@ export class SoundZones {
       if (s.k === 'коробка' && s.max.x - s.min.x > 150) continue; // дождь над всем кварталом не рисуем
       const mat = new THREE.LineBasicMaterial({ color: '#7d8fb0', transparent: true, opacity: 0.4, depthTest: false });
       let obj: THREE.Object3D;
-      let dot: THREE.Mesh | null = null;
+      let dot: THREE.Points | null = null;
       if (s.k === 'коробка') {
         const size = s.max.clone().sub(s.min);
         obj = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(size.x, size.y, size.z)), mat);
@@ -32,7 +32,9 @@ export class SoundZones {
         obj.position.copy(s.c);
       } else {
         obj = new THREE.Line(new THREE.BufferGeometry().setFromPoints([s.a, s.b]), mat);
-        dot = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 8), new THREE.MeshBasicMaterial({ color: '#ffcf5a', depthTest: false, transparent: true }));
+        // точка звука на линии — одного размера на экране, как значки источников
+        dot = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(3), 3)), new THREE.PointsMaterial({ color: '#ffcf5a', size: 12, sizeAttenuation: false, depthTest: false, transparent: true }));
+        dot.frustumCulled = false;
         dot.renderOrder = 997;
         this.group.add(dot);
       }
@@ -50,7 +52,7 @@ export class SoundZones {
       it.mat.opacity = on ? 0.9 : 0.35;
       if (it.dot) {
         // точку у самой камеры не рисуем — она закрыла бы полкадра
-        it.dot.visible = on && it.zone.loopVoices.length > 0 && (!cam || cam.distanceTo(it.zone.point) > 4);
+        it.dot.visible = on && it.zone.loopVoices.length > 0 && (!cam || cam.distanceTo(it.zone.point) > 1);
         it.dot.position.copy(it.zone.point);
       }
     }

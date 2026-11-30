@@ -45,6 +45,8 @@ import { fileBytes } from './core/streaming';
 import { City, quarterZones } from './audio/city';
 import { SoundZones } from './viz/soundzones';
 import { LIFE_CATALOG } from './core/data';
+import { FramePipeline } from './viz/frame/pipeline';
+import { FrameView } from './ui/frameview';
 
 /** Цех «Кадр» в такте: готовит список того, что видно (настоящая работа, её время идёт в профайлер). */
 class RenderPrep implements TickSystem {
@@ -115,6 +117,10 @@ export class App implements GameWorld, MissionWorld {
   private soundView: SoundView | null = null;
   private soundPts!: SoundPoints;
   private soundZones!: SoundZones;
+  readonly pipeline: FramePipeline;
+  private frameView: FrameView | null = null;
+  /** телефон: лучей нет */
+  readonly phone = matchMedia('(pointer: coarse)').matches;
   private soundChip: HTMLButtonElement | null = null;
   private audioChip: HTMLButtonElement | null = null;
   walker: Walker | null = null;
@@ -134,6 +140,20 @@ export class App implements GameWorld, MissionWorld {
     this.level = new Level(this.view.scene);
     this.soundPts = new SoundPoints(this.view.scene);
     this.soundZones = new SoundZones(this.view.scene);
+    this.pipeline = new FramePipeline(this.view.renderer, this.view.skyMaterial, {
+      actors: () => {
+        const out: THREE.Object3D[] = this.cars.map((c) => c.root);
+        if (this.actors) out.push(this.actors.driver, this.actors.partner);
+        if (this.walker) out.push(this.walker.man);
+        if (this.level.pingpong) out.push(...this.level.pingpong.players);
+        return out;
+      },
+      probeAt: () => this.findCar('седан')?.root.position ?? null,
+      pond: () => this.level.pond,
+      boxes: () => this.level.rayBoxes,
+      tunnel: () => this.level.tunnel,
+    });
+    this.view.pipeline = this.pipeline;
     this.systems = new SystemsView(this.shell.dock.systems, this.engine, (id) => this.nodeInfo(id));
     this.profiler = new ProfilerView(this.shell.dock.profiler, this.engine);
     this.console = new ConsoleView(this.shell.dock.console, this.engine);
@@ -274,7 +294,10 @@ export class App implements GameWorld, MissionWorld {
       this.engine.tempo = 'real';
       this.ensureSoundPanel();
     } else this.clearSoundPanel();
-    this.setSoundLayer(stage >= 4);
+    this.setSoundLayer(stage >= 4 && stage < 6);
+    this.pipeline.enabled = stage >= 6;
+    if (stage >= 6) this.ensureFramePanel();
+    else this.clearFramePanel();
     this.soundView?.setStage(stage);
     if (stage >= 5 && kind === 'quarter') this.setupCity(seed);
     else this.soundZones.clear();
@@ -380,6 +403,37 @@ export class App implements GameWorld, MissionWorld {
     const pp = this.level.pingpong;
     if (pp) pp.onSound = (what, pos, sp) => this.sound.play(what === 'ракетка' ? 'мяч о ракетку' : 'мяч о стол', pos, { скорость: sp }, what === 'ракетка' ? 'мяч: ракетка' : what === 'стол' ? 'мяч: стол' : 'мяч: земля', 'physics');
     this.console.add(`Звуковой цех: в квартале ${this.sound.voices.length} постоянных звуков, ${this.sound.birds.length} птиц, прохожий, вывеска на ветру. В колонки — 100 самых громких.`, 'ok');
+  }
+
+  private ensureFramePanel() {
+    if (this.frameView) return;
+    this.frameView = new FrameView(this.shell.dock.frame, this.pipeline, this.phone);
+  }
+  private clearFramePanel() {
+    this.frameView = null;
+    this.shell.dock.frame.innerHTML = '';
+    this.shell.dock.frame.appendChild(h('div', 'empty', 'Кадр по слоям появится на этапе 6. До этого движок рисует всё сразу одной командой библиотеки.'));
+  }
+  /** сцена лучей: седан тёмный (строка таблицы), водитель и напарник стоят за камерой — в кадре их нет */
+  raysSetup() {
+    const row = this.tables.машины[0];
+    row.цвет = '#141920';
+    this.tables.touch();
+    const place = this.tables.места.find((p) => p.имя === 'у дома')!;
+    this.spawnCar(row, place);
+    if (this.actors) {
+      this.actors.driver.position.set(-15.1, 0.14, 9.0);
+      this.actors.partner.position.set(-14.0, 0.14, 9.5);
+      this.actors.driver.rotation.y = this.actors.partner.rotation.y = Math.PI;
+    }
+    this.console.add('Таблица «машины»: у седана цвет #141920 — на тёмной краске отражения видно лучше. Водитель и напарник стоят за камерой', 'warn');
+  }
+
+  /** для сцен: настройки кадра */
+  frameOpts(o: Partial<FramePipeline['opts']>, view?: number) {
+    Object.assign(this.pipeline.opts, o);
+    if (view !== undefined) this.pipeline.view = view;
+    this.frameView?.sync();
   }
 
   /** Этап 5: звуковые зоны, правила, таблица мира, музыка. */
@@ -564,7 +618,7 @@ export class App implements GameWorld, MissionWorld {
       case 'exec':
         return [`такт ${e.tickNo}`, `занято ${ms(avg.total)}`];
       case 'render':
-        return [`${ms(avg.ms.render)} на кадр`, `${this.lastCalls} команд рисования`];
+        return this.pipeline.enabled ? [`кадр по слоям: ${this.pipeline.stats.length} шагов`, `${num(this.pipeline.total)} мс · ${this.lastCalls} команд`] : [`${ms(avg.ms.render)} на кадр`, `${this.lastCalls} команд рисования`];
       case 'physics':
         return [`тел: ${this.physics.bodies.length}`, `${ms(avg.ms.physics)} · ${this.physics.substeps} подшага`];
       case 'script': {
@@ -715,6 +769,7 @@ export class App implements GameWorld, MissionWorld {
     this.sound.listener.pos.copy(this.view.camera.position);
     this.sound.listener.right.set(1, 0, 0).applyQuaternion(this.view.camera.quaternion);
     e.advance(engineDt);
+    this.level.farHouses?.update(this.view.camera.position, dt, this.pipeline.enabled, this.pipeline.opts.slowLod);
     const P = this.tables.погода;
     this.view.setWeather(e.stage >= 5 && P.время === 'ночь', e.stage >= 5 && P.дождь === 'да');
     this.view.updateRain(e.vt);
@@ -746,6 +801,7 @@ export class App implements GameWorld, MissionWorld {
     this.tablesPanel?.render();
     this.streamView?.draw();
     this.soundView?.draw();
+    this.frameView?.draw();
     this.outliner.render(this.level.entities);
     if (this.view.layers.sound) {
       this.soundPts.update(e.stage >= 4 ? this.sound : null);

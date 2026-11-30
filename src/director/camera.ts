@@ -20,6 +20,11 @@ export const CAM_POINTS: Record<string, CamPoint & { title: string }> = {
   park: { title: 'Парк и тротуар', pos: [-12, 2.6, 16], look: [-2, 1.2, 7], fov: 48 },
   yards: { title: 'За домами, дворы', pos: [0, 9, -8], look: [-12, 2, -34], fov: 50 },
   container: { title: 'Контейнер у дороги', pos: [13.5, 2.3, 15.5], look: [23, 1.4, 9], fov: 46 },
+  hood: { title: 'Капот седана близко', pos: [-11.0, 1.7, 0.2], look: [-12.6, 0.85, 2.6], fov: 34 },
+  door: { title: 'Дверь седана', pos: [-14.6, 0.55, 7.0], look: [-14.4, 0.95, 2.2], fov: 42 },
+  pond: { title: 'Пруд в парке', pos: [-9.5, 2.4, 15.5], look: [-15, 0.2, 21.5], fov: 48 },
+  road0: { title: 'Дорога к тоннелю', pos: [2, 3.2, 1.5], look: [40, 2.5, 0], fov: 50 },
+  road1: { title: 'Дорога у тоннеля', pos: [30, 3.2, 1.5], look: [70, 3, 0], fov: 50 },
 };
 
 type Move = { from: CamPoint; to: CamPoint; t0: number; dur: number };

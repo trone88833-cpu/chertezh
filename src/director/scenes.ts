@@ -234,6 +234,91 @@ export const SCENES: SceneDef[] = [
       { t: 14, run: (a) => a.setWeather('ночь', 'да') },
     ],
   },
+  {
+    id: 's6-layers',
+    title: 'Этап 6 · Кадр по слоям',
+    stage: 6,
+    duration: 14,
+    world: 'quarter',
+    setup: (a) => (a.shell.setTab('frame'), a.frameOpts({}, 0), a.rig.cut(P.engine)),
+    cues: [
+      { t: 2, run: (a) => a.frameOpts({}, 1) },
+      { t: 4, run: (a) => a.frameOpts({}, 2) },
+      { t: 6, run: (a) => a.frameOpts({}, 3) },
+      { t: 8, run: (a) => a.frameOpts({}, 4) },
+      { t: 10, run: (a) => a.frameOpts({}, 0) },
+    ],
+  },
+  {
+    id: 's6-reflect',
+    title: 'Этап 6 · Отражения 6 сторон без людей',
+    stage: 6,
+    duration: 12,
+    world: 'quarter',
+    setup: (a) => (a.shell.setTab('frame'), a.frameOpts({ rays: false }, 0), a.rig.cut(P.hood)),
+    cues: [{ t: 6, run: (a) => a.frameOpts({}, 5) }],
+  },
+  {
+    id: 's6-pond',
+    title: 'Этап 6 · Пруд: 240×120 вверх ногами',
+    stage: 6,
+    duration: 10,
+    world: 'quarter',
+    setup: (a) => (a.shell.setTab('frame'), a.frameOpts({}, 0), a.rig.cut(P.pond)),
+    cues: [{ t: 5, run: (a) => a.frameOpts({}, 6) }],
+  },
+  {
+    id: 's6-checker',
+    title: 'Этап 6 · Шахматка дальних домов',
+    stage: 6,
+    duration: 22,
+    world: 'quarter',
+    setup: (a) => (a.shell.setTab('frame'), a.frameOpts({ slowLod: true, heal: false }, 0), a.rig.cut(P.road0)),
+    cues: [
+      { t: 0.5, run: (a) => a.rig.goTo(P.road1, 16) },
+      { t: 12, run: (a) => a.frameOpts({ heal: true }) },
+    ],
+  },
+  {
+    id: 's6-tunnel',
+    title: 'Этап 6 · Тоннель: глаз привыкает',
+    stage: 6,
+    duration: 26,
+    world: 'quarter',
+    setup: (a) => (a.shell.setTab('frame'), a.frameOpts({ adapt: true, slowLod: false, heal: true }, 0), a.rig.cut(P.engine)),
+    cues: [
+      { t: 0.5, run: (a) => a.runScript('Через тоннель', [{ cmd: 'seat_peds', args: { за_руль: 'водитель', назад: 'напарник', машина: 'седан' } }, { cmd: 'drive_to', args: { машина: 'седан', место: 'за тоннелем' } }]) },
+      {
+        t: 1,
+        when: (a) => a.runner.active?.cube.cmd === 'drive_to',
+        run: (a) => {
+          const car = a.findCar('седан');
+          if (car) a.rig.followTarget(() => car.root.position.clone().add(new THREE.Vector3(0, 0.8, 0)), new THREE.Vector3(-6.5, 2.2, 0.6), 50, 0.25);
+        },
+      },
+    ],
+  },
+  {
+    id: 's6-tone',
+    title: 'Этап 6 · Формула цвета Хейбла: вкл/выкл',
+    stage: 6,
+    duration: 12,
+    world: 'quarter',
+    setup: (a) => (a.shell.setTab('frame'), a.frameOpts({ tone: 0 }, 0), a.rig.cut(P.showroom)),
+    cues: [
+      { t: 4, run: (a) => a.frameOpts({ tone: 2 }) },
+      { t: 8, run: (a) => a.frameOpts({ tone: 0 }) },
+    ],
+  },
+  {
+    id: 's6-rays',
+    title: 'Этап 6 · Отражения лучами, как в новых играх',
+    stage: 6,
+    duration: 12,
+    world: 'quarter',
+    setup: (a) => (a.shell.setTab('frame'), a.frameOpts({ rays: false }, 0), a.raysSetup(), a.rig.cut(P.door)),
+    cues: [{ t: 5, run: (a) => a.frameOpts({ rays: true }) }],
+  },
 ];
 
 export function sceneById(id: string) {

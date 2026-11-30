@@ -209,6 +209,7 @@ export class Car {
       this.wheels.push(w);
     }
     this.root.add(visual);
+    this.root.userData.kind = 'машина';
     this.tag = nameTag(`${row.имя} · ${row.масса} кг`);
     this.tag.position.set(0, 1.45, 0);
     this.root.add(this.tag);

@@ -3,8 +3,8 @@
 import { ENGINE_NAME, ENGINE_NAME_NOTE, MAX_BUILT_STAGE, STAGES } from '../config';
 import { button, h, select } from './dom';
 
-export type DockTab = 'systems' | 'profiler' | 'streaming' | 'sound' | 'console';
-const TAB_RU: Record<DockTab, string> = { systems: 'Системы', profiler: 'Профайлер', streaming: 'Загрузка и память', sound: 'Звук', console: 'Консоль' };
+export type DockTab = 'systems' | 'profiler' | 'frame' | 'streaming' | 'sound' | 'console';
+const TAB_RU: Record<DockTab, string> = { systems: 'Системы', profiler: 'Профайлер', frame: 'Кадр', streaming: 'Загрузка и память', sound: 'Звук', console: 'Консоль' };
 
 export class EditorShell {
   readonly root: HTMLElement;

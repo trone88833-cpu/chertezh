@@ -35,6 +35,7 @@ export class Mannequin extends THREE.Group {
 
   constructor(opts: { height?: number; label?: string; color?: string; build?: number } = {}) {
     super();
+    this.userData.kind = 'человек';
     const H = opts.height ?? 1.8;
     this.height = H;
     const s = H / 1.8;
@@ -71,17 +72,22 @@ export class Mannequin extends THREE.Group {
       this.bones.set(sg.name, b);
       if (sg.len > 0.001) {
         let geo: THREE.BufferGeometry;
+        // капсула для лучей (этап 6): отрезок и толщина в координатах кости
+        let cap: { a: THREE.Vector3; b: THREE.Vector3; r: number };
         if (sg.name === 'head') {
           geo = new THREE.SphereGeometry(sg.r, 24, 18);
           geo.scale(0.9, 1.15, 1);
           geo.translate(0, sg.r * 1.1, 0.01);
+          cap = { a: new THREE.Vector3(0, sg.r * 0.9, 0.01), b: new THREE.Vector3(0, sg.r * 1.3, 0.01), r: sg.r * 0.95 };
         } else {
           geo = new THREE.CapsuleGeometry(sg.r, Math.max(0.001, sg.len - sg.r * 2), 6, 14);
           const dir = new THREE.Vector3(...(sg.dir ?? [0, 1, 0])).normalize();
           geo.translate(0, sg.len / 2, 0);
           geo.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir));
+          cap = { a: dir.clone().multiplyScalar(Math.min(sg.r, sg.len / 2)), b: dir.clone().multiplyScalar(Math.max(sg.len - sg.r, sg.len / 2)), r: sg.r };
         }
         const m = new THREE.Mesh(geo, skin);
+        m.userData.cap = cap;
         m.castShadow = true;
         m.receiveShadow = true;
         b.add(m);
