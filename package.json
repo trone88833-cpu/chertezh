@@ -1,5 +1,5 @@
 {
-  "name": "mini-engine",
+  "name": "chertezh-engine",
   "private": true,
   "version": "0.0.0",
   "type": "module",
@@ -7,10 +7,16 @@
   "scripts": {
     "dev": "vite --port 5190 --strictPort",
     "build": "tsc --noEmit && vite build",
-    "check": "tsc --noEmit",
+    "check": "tsc --noEmit -p .",
     "preview": "vite preview --port 5191",
     "record": "node tools/record.mjs",
-    "backup": "bash tools/backup.sh"
+    "bench": "node tools/bench.mjs",
+    "check:clean": "node tools/check-clean.mjs",
+    "test:viewer": "node tools/test-viewer.mjs",
+    "test:missions": "node tools/test-missiontext.mjs",
+    "test:community": "node tools/test-community.mjs",
+    "test:workshop": "node tools/test-workshop.mjs",
+    "check:links": "node tools/check-links.mjs"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",
@@ -24,5 +30,7 @@
     "playwright-core": "^1.65.1",
     "typescript": "^5.9.3",
     "vite": "^8.4.0"
-  }
+  },
+  "license": "MIT",
+  "author": "Den Druzh"
 }

@@ -1,0 +1,54 @@
+# Автопроверка каждой правки и каждого пуша: типы, сборка, чистота всей истории и роботы в Chrome.
+name: Проверка
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CI: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # проверке чистоты нужна вся история и все метки
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Типы
+        run: npm run check
+      - name: Сборка
+        run: npm run build
+      - name: Чистота всей истории
+        run: npm run check:clean
+      - name: Ссылки в документации
+        run: npm run check:links
+      - name: Движок для роботов
+        run: |
+          npm run dev > dev.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:5190/ > /dev/null && break; sleep 2; done
+          curl -sf http://127.0.0.1:5190/ > /dev/null
+      - name: Миссии текстом
+        run: npm run test:missions
+      - name: Миссии от зрителей
+        run: npm run test:community
+      - name: Свой приказ и свой цех
+        run: node tools/test-custom.mjs
+      - name: Мастерская — своя миссия на главе 8
+        run: npm run test:workshop
+      - name: Telegram без сети
+        run: node tools/test-telegram.mjs
+      - name: Робот проходит «Первую неделю на студии»
+        run: npm run test:viewer
+      - name: Журнал движка при ошибке
+        if: failure()
+        run: tail -n 80 dev.log

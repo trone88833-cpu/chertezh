@@ -10,6 +10,9 @@ import { App } from './app';
 import { ENGINE_NAME } from './config';
 import { Viewer } from './viewer/viewer';
 
+// свои приказы и цеха: каждый файл src/custom/*.ts подхватывается сам (docs/как-добавить-приказ.md)
+import.meta.glob('./custom/*.ts', { eager: true });
+
 // по умолчанию человек попадает в слой для зрителя; редактор и запись — по ?editor, ?stage, ?scene, ?rec
 const q = new URLSearchParams(location.search);
 const viewer = !['editor', 'stage', 'scene', 'rec'].some((k) => q.has(k));

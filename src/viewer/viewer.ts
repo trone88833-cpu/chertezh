@@ -13,7 +13,8 @@ import { DAYS, DAY_END, FOLLOW_OFFSET, GAME, NUDGES, OPENING, PEOPLE, STUDIO, TI
 
 const NUDGE_AFTER_MS = 30000;
 import { MAX_CUBES, decodeMission, encodeMission, type MissionCube } from './missionlink';
-import { appLink, backButton, haptic, initTelegram, loadProgress, saveProgress, share, startParam, userName } from './tg';
+import { GITHUB_LINK, appLink, backButton, haptic, initTelegram, loadProgress, saveProgress, share, startParam, userName } from './tg';
+import { communityMissions } from './community';
 
 type Progress = { v: 1; started: boolean; ticket: string; done: string[]; phone?: number; released?: boolean; name?: string };
 type Mode = 'home' | 'story' | 'phone' | 'tickets' | 'release' | 'credits' | 'workshop' | 'editor';
@@ -192,9 +193,19 @@ export class Viewer {
     door('2', 'Первая неделя на студии', 'Нашей студии нужен свой движок. Пять дней, коллеги, тикеты', this.p.released ? 'игра выпущена' : this.p.started ? `день ${cur.day} из 5` : 'начать', () => this.story());
     door('3', 'Все тикеты', 'Задания, которые проверяет сам движок', `${done} из ${COUNTED.length}`, () => this.tickets());
     door('4', 'Мастерская', 'Свои кубики-приказы, таблицы и миссия по ссылке', '', () => this.workshop(null));
+    const cm = communityMissions().filter((m) => !m.errors.length);
+    if (cm.length) door('5', 'Миссии от зрителей', 'Миссии текстом из папки missions/ на GitHub — прислать свою может любой', `${cm.length} ${cm.length === 1 ? 'миссия' : cm.length < 5 ? 'миссии' : 'миссий'}`, () => this.community());
     s.appendChild(doors);
     const foot = el('div', 'vw-foot');
     foot.append(btn('Открыть редактор (как в видео)', 'vw-btn ghost', () => this.editor()), btn('Авторы музыки и звуков', 'vw-link', () => this.credits()));
+    // ссылка на исходники появится, когда у репозитория будет адрес (GITHUB_LINK в src/viewer/tg.ts)
+    if (GITHUB_LINK) {
+      const gh = el('a', 'vw-link', 'Исходники — на GitHub') as HTMLAnchorElement;
+      gh.href = GITHUB_LINK;
+      gh.target = '_blank';
+      gh.rel = 'noopener';
+      foot.appendChild(gh);
+    }
     s.appendChild(foot);
     if (LIGHT) s.appendChild(el('div', 'vw-note', 'Лёгкий режим для телефона: кадр одним проходом. Отражения лучами и кадр по слоям — на компьютере.'));
   }
@@ -688,6 +699,25 @@ export class Viewer {
   }
 
   // ───────── все тикеты ─────────
+  // ───────── миссии от зрителей ─────────
+  community() {
+    this.mode = 'tickets';
+    this.leaveLayout();
+    backButton(() => this.home());
+    this.a.shell.setClean(true);
+    const s = this.overlay('vw-list');
+    const list = communityMissions().filter((m) => !m.errors.length);
+    s.appendChild(el('div', 'vw-h', `Миссии от зрителей <span>${list.length}</span>`));
+    s.appendChild(el('div', 'vw-note', 'Миссии из кубиков-приказов, которые лежат в папке missions/ на GitHub: прислать свою может любой. Первые — наши, для образца. Открой миссию и нажми ▶ «Запустить» в панели «Скрипт».'));
+    for (const m of list) {
+      const r = el('button', 'vw-tk vw-cm');
+      r.innerHTML = `<span class="c">${list.indexOf(m) + 1}</span><span class="t"><b>${esc(m.name)}</b>${m.about ? `<br><small>${esc(m.about)}</small>` : ''}</span><span class="w">${esc(m.author)}<br><small>глава ${m.stage}</small></span>`;
+      r.onclick = () => this.workshop({ stage: m.stage, cubes: m.cubes }, { name: m.name, author: m.author });
+      s.appendChild(r);
+    }
+    s.appendChild(btn('Домой', 'vw-btn alt', () => this.home()));
+  }
+
   tickets() {
     this.mode = 'tickets';
     this.leaveLayout();
@@ -787,14 +817,15 @@ export class Viewer {
   }
 
   // ───────── мастерская и редактор ─────────
-  workshop(m: { stage: number; cubes: MissionCube[] } | null) {
+  workshop(m: { stage: number; cubes: MissionCube[] } | null, from?: { name: string; author: string }) {
     this.mode = 'workshop';
     this.leaveLayout();
     this.clearScreen();
     backButton(() => this.home());
     this.a.shell.setClean(false);
     this.a.load(m ? m.stage : 8, this.a.defaultLevel(m ? m.stage : 8), 'live');
-    if (m) this.a.loadMission('Миссия из ссылки', m.cubes);
+    // своя миссия начинается с чистого листа: без чужих кубиков (раньше тут оставалась «Толпа» главы 8)
+    this.a.loadMission(m ? (from ? from.name : 'Миссия из ссылки') : 'Моя миссия', m ? m.cubes : []);
     if (window.matchMedia('(max-width: 820px)').matches) this.a.shell.setTab('script');
     this.float = el('div', 'vw-float');
     const toast = el('div', 'vw-toast');
@@ -812,7 +843,8 @@ export class Viewer {
       }),
       toast,
     );
-    if (m) toast.textContent = 'Тебе прислали миссию — нажми ▶ «Запустить» в панели «Скрипт»';
+    if (m) toast.textContent = from ? `Миссия «${from.name}» от ${from.author} — нажми ▶ «Запустить» в панели «Скрипт»` : 'Тебе прислали миссию — нажми ▶ «Запустить» в панели «Скрипт»';
+    else toast.textContent = 'Собери миссию: «+ Добавить кубик…» в панели «Скрипт», потом ▶ «Запустить»';
     document.body.appendChild(this.float);
   }
 
@@ -837,6 +869,7 @@ export class Viewer {
     if (where === 'credits') return this.credits();
     if (where === 'workshop') return this.workshop(decodeMission(encodeMission(3, PRESETS.find((p) => p.name === 'Таран витрины')!.cubes) ?? '') ?? null);
     if (where === 'editor') return this.editor();
+    if (where === 'community') return this.community();
     if (where.startsWith('ticket:')) {
       this.p.started = true;
       this.p.ticket = where.slice(7);

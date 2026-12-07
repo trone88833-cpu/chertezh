@@ -5,12 +5,21 @@ import { FONT_MONO, FONT_UI, UI, WORKSHOPS, type WorkshopId } from '../config';
 import type { Engine, EngineEvent, Phase } from '../core/engine';
 import { PHASE_WS } from '../core/engine';
 import { FitCanvas, h } from './dom';
+import { CUSTOM_WORKSHOPS } from '../core/custom';
 import { clamp01, easeInOutCubic, easeInOutSine, smooth } from '../viz/anim';
 
 type Pt = { x: number; y: number };
 type NodeLayout = { id: WorkshopId; x: number; y: number; row: 'mid' | 'top' | 'bot' };
 
 /** Раскладка в долях окна: слева скрипт и исполнитель, сверху цеха мира, снизу помощники. */
+/** места для своих цехов (src/custom/): слева вверху и внизу */
+const CUSTOM_SLOTS = [
+  { x: 0.235, y: 0.19 },
+  { x: 0.235, y: 0.81 },
+  { x: 0.075, y: 0.19 },
+  { x: 0.075, y: 0.81 },
+];
+
 const LAYOUT: NodeLayout[] = [
   { id: 'script', x: 0.075, y: 0.5, row: 'mid' },
   { id: 'exec', x: 0.235, y: 0.5, row: 'mid' },
@@ -74,6 +83,11 @@ export class SystemsView {
     const nh = Math.max(54, Math.min(84, nw * 0.42));
     this.nodes.clear();
     for (const n of LAYOUT) this.nodes.set(n.id, { x: n.x * w, y: n.y * h, w: nw, h: nh, row: n.row });
+    // свои цеха (src/custom/) — на свободных местах слева, над и под скриптами и исполнителем
+    CUSTOM_WORKSHOPS.forEach((cw, i) => {
+      const slot = CUSTOM_SLOTS[i];
+      if (slot) this.nodes.set(cw.id as WorkshopId, { x: slot.x * w, y: slot.y * h, w: nw, h: nh, row: 'custom' });
+    });
     this.wires.clear();
     const N = (id: WorkshopId) => this.nodes.get(id)!;
     const ex = N('exec');
@@ -114,6 +128,17 @@ export class SystemsView {
       const start = { x: ex.x + ex.w / 2, y: busY };
       const end = n.row === 'top' ? { x: t.x, y: t.y + t.h / 2 } : { x: t.x, y: t.y - t.h / 2 };
       add(`exec>${n.id}`, 'exec', n.id, rounded([start, { x: t.x, y: busY }, end], 14));
+    }
+    // исполнитель → свои цеха: вверх или вниз от исполнителя, потом влево
+    for (const cw of CUSTOM_WORKSHOPS) {
+      const t = this.nodes.get(cw.id as WorkshopId);
+      if (!t) continue;
+      const up = t.y < ex.y;
+      const sx = ex.x - ex.w / 4;
+      const start = { x: sx, y: up ? ex.y - ex.h / 2 : ex.y + ex.h / 2 };
+      const end = Math.abs(t.x - sx) < t.w / 2 ? { x: sx, y: up ? t.y + t.h / 2 : t.y - t.h / 2 } : { x: t.x + t.w / 2, y: t.y };
+      const pts = end.x === sx ? [start, end] : rounded([start, { x: sx, y: t.y }, end], 10);
+      add(`exec>${cw.id}`, 'exec', cw.id as WorkshopId, pts);
     }
     // загрузчик ↔ диск, загрузчик → память (под рядом)
     const ld = N('loader'),

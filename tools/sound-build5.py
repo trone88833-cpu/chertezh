@@ -1,4 +1,5 @@
 # Звуки этапа 5 (город и музыка) — так же, как tools/sound-build.py: моно ogg (музыка — стерео)
+# 07.12: clap и dog_far_* пересобирает tools/sound-build6.py (настоящий выстрел, целые лаи) — запускать его после этого файла.
 # и огибающая громкости каждые 10 мс в public/snd/envelopes.json (дописывается).
 #   py -I -X utf8 tools/sound-build5.py
 # Источники и лицензии — в CREDITS.md.

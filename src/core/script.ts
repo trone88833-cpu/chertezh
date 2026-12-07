@@ -15,14 +15,18 @@ export type Cube = { cmd: string; args: Record<string, string>; status: CubeStat
 export type Script = { name: string; cubes: Cube[]; pc: number; gen: CmdGen | null; state: 'idle' | 'running' | 'done'; startTick: number };
 
 export type ArgDef = { key: string; label: string; options: () => string[] };
+/** подпись под кубиком: label — откуда строчка; code — код (моноширинный); text — объяснение (курсив); note — пометка */
+export type CodeLine = { label: string; code?: string; text?: string; note?: string };
 export type CommandDef = {
   id: string;
   title: string; // как читается кубик
   stage: number;
   ws: WorkshopId; // главный цех приказа — цвет полоски кубика
   args: ArgDef[];
-  /** как это устроено в больших играх — словами (для подсказки) */
+  /** как то же самое делают большие игры — словами (подсказка и подпись под кубиком) */
   native?: string;
+  /** строчка настоящего кода под кубиком: откуда она (label), сам код моноширинным или объяснение курсивом */
+  codeLine?: CodeLine | ((args: Record<string, string>) => CodeLine);
   run: (c: CmdCtx, args: Record<string, string>, cube: Cube) => CmdGen;
 };
 

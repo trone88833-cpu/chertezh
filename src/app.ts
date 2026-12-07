@@ -2,6 +2,7 @@
 // камера и режиссёр, покадровая запись.
 import * as THREE from 'three';
 import { MAX_BUILT_STAGE, STAGES, TICK, WORKSHOPS, type WorkshopId } from './config';
+import { CUSTOM_WORKSHOPS, customSystem } from './core/custom';
 import { Engine, type TickSystem, type Tempo } from './core/engine';
 import { Physics, initPhysics } from './core/physics';
 import { selfTestHash } from './core/hash';
@@ -137,6 +138,10 @@ export class App implements GameWorld, MissionWorld {
   private soundChip: HTMLButtonElement | null = null;
   private audioChip: HTMLButtonElement | null = null;
   walker: Walker | null = null;
+  /** кто слушает: камера (как было) или прохожий — тогда зоны включаются, когда в них заходит он (07.12, для «заходишь в зону») */
+  listenerMode: 'камера' | 'прохожий' = 'камера';
+  /** значки источников: все заявки (и серые, что звучат молча) или только те, что в колонках */
+  soundDotsAll = true;
   sign: HangingSign | null = null;
 
   constructor(mount: HTMLElement) {
@@ -225,6 +230,15 @@ export class App implements GameWorld, MissionWorld {
     await Promise.all([document.fonts.ready, initPhysics(), this.bank.load()]);
     if (this.bank.error) this.errors.push('Звуки не загрузились: ' + this.bank.error);
     this.fillDisk();
+    // что загрузчику выгружать нельзя, когда памяти не хватает: модели машин, что стоят в мире, пистолет в руке,
+    // поза водителя, пока он в ней сидит, и запись витрины, пока она играет. Остальное уступает место новому.
+    this.loader.inUse = (file) => {
+      if (file === 'pistol.mdl') return !!this.actors?.pistol;
+      if (file === 'pose_tense_driver.clip') return !!this.actors?.tense;
+      if (file === 'showroom_window.rec') return !!this.anim.rec && this.anim.rec.frame < this.anim.rec.data.frames.length - 1;
+      if (file.endsWith('.mdl')) return this.cars.some((c) => `${this.tables.машины.find((r) => r.имя === c.name)?.модель}.mdl` === file);
+      return true;
+    };
     this.resize();
     new ResizeObserver(() => !this.recording && this.resize()).observe(this.shell.viewport);
     const q = new URLSearchParams(location.search);
@@ -317,6 +331,8 @@ export class App implements GameWorld, MissionWorld {
     this.engine.add(this.sound);
     this.engine.add(this.bodies);
     this.engine.add(this.renderPrep);
+    // свои цеха из src/custom/ (docs/как-добавить-цех.md)
+    for (const w of CUSTOM_WORKSHOPS) this.engine.add(customSystem(w));
     if (stage >= 2) {
       this.engine.tempo = 'commands';
       this.ensureStagePanels();
@@ -566,6 +582,53 @@ export class App implements GameWorld, MissionWorld {
   selectSoundProgram(k: string) {
     this.soundView?.select(k);
   }
+  /** слушатель: камера или прохожий (для сцен и в окне «Звук») */
+  setListener(mode: 'камера' | 'прохожий') {
+    this.listenerMode = mode;
+    if (this.walker?.man.tag) (this.walker.man.tag as any).element.textContent = mode === 'прохожий' ? 'Прохожий · слушатель' : 'Прохожий';
+    this.console.add(`Звук: слушатель — ${mode === 'прохожий' ? 'прохожий (зоны включаются, когда он в них заходит)' : 'камера'}`, 'ok');
+    this.refreshAudio();
+  }
+  /** подписи в окне мира: только те, что начинаются с данных слов (null — все). Для сцен, где лишние подписи налезают
+   *  друг на друга (07.12: «Водитель» под «Напарником», «Игрок 1» под «Игроком 2») */
+  onlyLabels(keep: string[] | null) {
+    this.labelKeep = keep;
+    this.applyLabelKeep();
+  }
+  labelKeep: string[] | null = null;
+  private applyLabelKeep() {
+    const keep = this.labelKeep;
+    this.view.scene.traverse((o) => {
+      const el = (o as unknown as { element?: HTMLElement }).element;
+      if (!(o as unknown as { isCSS2DObject?: boolean }).isCSS2DObject || !el) return;
+      o.visible = !keep || keep.some((k) => (el.textContent || '').startsWith(k));
+    });
+  }
+  /** отсечённые таблицей мира заявки — красным крестом в окне мира (вкл/выкл) */
+  setSoundCuts(on: boolean) {
+    this.soundZones.showCut = on;
+  }
+  /** значки источников звука: все или только те, что сейчас в колонках */
+  setSoundDots(all: boolean) {
+    this.soundDotsAll = all;
+  }
+  /** точка мира → точка окна (для показной мышки в съёмке: мышка показывает на зону в окне мира) */
+  worldToScreen(p: [number, number, number]): [number, number] {
+    const v = new THREE.Vector3(...p).project(this.view.camera);
+    const r = this.view.renderer.domElement.getBoundingClientRect();
+    return [r.x + ((v.x + 1) / 2) * r.width, r.y + ((1 - v.y) / 2) * r.height];
+  }
+  /** камера идёт за прохожим (для сцен): off — сдвиг камеры от точки взгляда, lag — запаздывание, с;
+   *  at — точка взгляда относительно ступней прохожего (по умолчанию грудь: 0; 1,2; 0) */
+  followWalker(off: [number, number, number], fov = 46, lag = 0.3, at: [number, number, number] = [0, 1.2, 0]) {
+    const w = this.walker;
+    if (!w) return;
+    this.rig.followTarget(() => w.man.position.clone().add(new THREE.Vector3(...at)), new THREE.Vector3(...off), fov, lag);
+  }
+  /** маршрут прохожего для сцены: точки [x, z], идёт с начала; loop: false — дошёл до конца и стоит */
+  walkRoute(path: [number, number][], loop = false) {
+    this.walker?.setRoute(path.map((p) => ({ p, run: false })), loop);
+  }
   setSoundLayer(on: boolean) {
     this.view.setLayer('sound', on);
     this.soundChip?.classList.toggle('on', on);
@@ -590,7 +653,7 @@ export class App implements GameWorld, MissionWorld {
     const on = !!this.out && !this.out.muted;
     if (this.soundView) {
       this.soundView.audioBtn.textContent = on ? 'Выключить звук' : 'Включить звук';
-      this.soundView.audioState = !this.out ? 'колонки выключены — нажми «Включить звук»' : on ? 'колонки включены · слушатель — камера' : 'колонки выключены';
+      this.soundView.audioState = !this.out ? 'колонки выключены — нажми «Включить звук»' : on ? `колонки включены · слушатель — ${this.listenerMode}` : 'колонки выключены';
     }
     if (this.audioChip) {
       this.audioChip.textContent = on ? 'Колонки: вкл' : 'Колонки: выкл';
@@ -736,8 +799,10 @@ export class App implements GameWorld, MissionWorld {
         return [`манекенов из кусков: ${this.bodies.dummies.length}`, this.bodies.retarget ? `подгонка ${this.bodies.retarget.retarget ? 'вкл' : 'выкл'}` : 'нет записи'];
       case 'sound':
         return [`заявок ${this.sound.voices.length} · в колонках ${this.sound.liveCount}`, `${ms(avg.ms.sound)} · очередь каждые 15 мс`];
-      default:
-        return ['готов'];
+      default: {
+        const cw = CUSTOM_WORKSHOPS.find((w) => w.id === id);
+        return cw?.info?.() ?? [cw?.sub ?? 'готов'];
+      }
     }
   }
 
@@ -774,7 +839,9 @@ export class App implements GameWorld, MissionWorld {
     };
     tb.clean.onclick = () => this.shell.setClean(true);
     window.addEventListener('keydown', (ev) => {
-      if ((ev.target as HTMLElement).tagName === 'SELECT' || (ev.target as HTMLElement).tagName === 'INPUT') return;
+      // горячие клавиши не мешают печатать: в полях ввода и в миссии текстом их нет
+      const tag = (ev.target as HTMLElement).tagName;
+      if (tag === 'SELECT' || tag === 'INPUT' || tag === 'TEXTAREA' || (ev.target as HTMLElement).isContentEditable) return;
       if (ev.code === 'Space') {
         ev.preventDefault();
         this.paused = !this.paused;
@@ -855,9 +922,15 @@ export class App implements GameWorld, MissionWorld {
     this.updateBuilds();
     if (this.ballHeld && this.level.pingpong) this.level.pingpong.ballBody.body.sleep();
     const engineDt = this.freeze ? 0 : dt;
-    // слушатель — камера
-    this.sound.listener.pos.copy(this.view.camera.position);
-    this.sound.listener.right.set(1, 0, 0).applyQuaternion(this.view.camera.quaternion);
+    // слушатель — камера или прохожий (голова манекена)
+    if (this.listenerMode === 'прохожий' && this.walker) {
+      const m = this.walker.man;
+      this.sound.listener.pos.set(m.position.x, 1.65, m.position.z);
+      this.sound.listener.right.set(Math.cos(m.rotation.y), 0, -Math.sin(m.rotation.y));
+    } else {
+      this.sound.listener.pos.copy(this.view.camera.position);
+      this.sound.listener.right.set(1, 0, 0).applyQuaternion(this.view.camera.quaternion);
+    }
     e.advance(engineDt);
     this.level.farHouses?.update(this.view.camera.position, dt, this.pipeline.enabled, this.pipeline.opts.slowLod);
     const P = this.tables.погода;
@@ -900,9 +973,10 @@ export class App implements GameWorld, MissionWorld {
     this.frameView?.draw();
     this.limitView?.draw();
     this.outliner.render(this.level.entities);
+    if (this.labelKeep) this.applyLabelKeep(); // подписи, появившиеся после выбора (новые предметы), — тоже по выбору
     if (this.view.layers.sound) {
-      this.soundPts.update(e.stage >= 4 ? this.sound : null);
-      this.soundZones.update(this.view.camera.position);
+      this.soundPts.update(e.stage >= 4 ? this.sound : null, this.soundDotsAll);
+      this.soundZones.update(e.stage >= 5 ? this.sound : null, this.view.camera.position, this.view.w, this.view.h);
     }
     for (const f of this.frameHooks) f(dt);
     this.shell.vpInfo.textContent = `Перспектива · Освещение: солнце и небо\nкадр ${num(renderMs)} мс · ${Math.round(e.stats.fps())} к/с · ${this.lastCalls} команд · ${this.lastTris.toLocaleString('ru-RU')} треуг.`;
@@ -915,7 +989,8 @@ export class App implements GameWorld, MissionWorld {
         this.last = now;
         let dt = this.paused ? 0 : raw * this.speed;
         if (this.stepOnce) {
-          dt = 1 / 60;
+          // ровно один такт движка (1/30 с): при 1/60 кнопка «шаг» сдвигала такт только через раз
+          dt = TICK;
           this.stepOnce = false;
         }
         // свободная камера плавно двигается и на паузе
@@ -996,6 +1071,66 @@ export class App implements GameWorld, MissionWorld {
     let bin = '';
     for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
     return { b64: btoa(bin), sr, peakDb: 20 * Math.log10(peak + 1e-9), rmsDb: 10 * Math.log10(sum / (L.length * 2) + 1e-12) };
+  }
+
+  // ───────── звук съёмки для ролика (tools/shoot-audio.mjs) ─────────
+  // Съёмка идёт кадр за кадром (frame(dt) снаружи, с нажатиями мышки), а звук пишется в «офлайновый» звук браузера
+  // с остановкой на каждом кадре: между кадрами звук стоит, кадр выполнился — звук доигрывает 1/fps и снова ждёт.
+  // Так звук совпадает с картинкой дубля кадр в кадр.
+  private oa: { oc: OfflineAudioContext; prev: AudioOut | null; k: number; started: boolean; ending: boolean; done: Promise<AudioBuffer> | null; wait: (() => void) | null } | null = null;
+  async audioOfflineBegin(seconds: number, fps = 30, sr = 48000) {
+    const oc = new OfflineAudioContext(2, Math.ceil(seconds * sr), sr);
+    const out = new AudioOut(oc);
+    await out.init();
+    const prev = this.out;
+    this.out = out;
+    this.sound.out = out;
+    this.sound.speed = 1;
+    const st = { oc, prev, k: 0, started: false, ending: false, done: null as Promise<AudioBuffer> | null, wait: null as (() => void) | null };
+    const n = Math.floor(seconds * fps);
+    for (let i = 1; i < n; i++)
+      void oc.suspend(i / fps).then(() => {
+        st.k = i;
+        if (st.ending) return void oc.resume();
+        const w = st.wait;
+        st.wait = null;
+        w?.();
+      });
+    this.oa = st;
+    return n;
+  }
+  /** кадр уже выполнен — звук доигрывает до следующего кадра и останавливается */
+  audioOfflineStep() {
+    const st = this.oa!;
+    const p = new Promise<void>((res) => (st.wait = res));
+    if (!st.started) {
+      st.started = true;
+      st.done = st.oc.startRendering();
+    } else void st.oc.resume();
+    return p;
+  }
+  async audioOfflineEnd() {
+    const st = this.oa!;
+    st.ending = true;
+    if (!st.started) st.done = st.oc.startRendering();
+    else void st.oc.resume();
+    const buf = await st.done!;
+    this.out = st.prev;
+    this.sound.out = st.prev;
+    this.oa = null;
+    const L = buf.getChannelData(0),
+      R = buf.getChannelData(1);
+    const pcm = new Int16Array(L.length * 2);
+    let peak = 0;
+    for (let i = 0; i < L.length; i++) {
+      pcm[i * 2] = Math.max(-1, Math.min(1, L[i])) * 32767;
+      pcm[i * 2 + 1] = Math.max(-1, Math.min(1, R[i])) * 32767;
+      peak = Math.max(peak, Math.abs(L[i]), Math.abs(R[i]));
+    }
+    const bytes = new Uint8Array(pcm.buffer);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return { b64: btoa(bin), sr: buf.sampleRate, peakDb: 20 * Math.log10(peak + 1e-9) };
   }
 
   scenes(): SceneDef[] {

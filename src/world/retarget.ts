@@ -17,6 +17,10 @@ const ROOF_IN = 1.38;
 const GRIP = (side: 1 | -1) => new THREE.Vector3(STEER.x + side * 0.16, STEER.y + 0.08, STEER.z - 0.03);
 /** с какого кадра в записи размечено касание руля */
 const GRIP_FROM = 78;
+/** дверь водителя: открыта на 60° до кадра 50 (садится — кадры 15–55), закрывается за 30 кадров */
+const DOOR_OPEN = (60 * Math.PI) / 180;
+const DOOR_SHUT_FROM = 52;
+const DOOR_SHUT_LEN = 28;
 
 export type Clip = { pelvis: Float32Array; yaw: Float32Array; rot: Float32Array };
 
@@ -70,7 +74,7 @@ export function recordSitClip(): Clip {
   return { pelvis, yaw, rot };
 }
 
-type Body = { man: Mannequin; car: THREE.Group; threads: THREE.Line[]; marks: THREE.Mesh[]; roofMark: THREE.Mesh; label: string };
+type Body = { man: Mannequin; car: THREE.Group; door: THREE.Object3D | undefined; threads: THREE.Line[]; marks: THREE.Mesh[]; roofMark: THREE.Mesh; label: string };
 
 export class RetargetDemo {
   readonly clip = recordSitClip();
@@ -125,7 +129,7 @@ export class RetargetDemo {
       dbg.add(roofMark);
       setLayer(dbg, LAYER.helpers);
       car.add(dbg);
-      this.bodies.push({ man, car, threads, marks, roofMark, label: labels[i] });
+      this.bodies.push({ man, car, door: mesh.userData.door as THREE.Object3D | undefined, threads, marks, roofMark, label: labels[i] });
     });
     this.apply(0);
   }
@@ -151,7 +155,11 @@ export class RetargetDemo {
   private apply(f: number) {
     const C = this.clip;
     this.report = [];
+    // 07.12 (садился сквозь закрытую дверь): дверь водителя открыта, пока манекен садится, и закрывается, когда он на сиденье
+    const shut = Math.min(1, Math.max(0, (f - DOOR_SHUT_FROM) / DOOR_SHUT_LEN));
+    const doorAng = -DOOR_OPEN * (1 - shut * shut * (3 - 2 * shut));
     for (const b of this.bodies) {
+      if (b.door) b.door.rotation.y = doorAng;
       const m = b.man;
       const s = m.height / 1.8;
       BONES.forEach((bn, i) => {

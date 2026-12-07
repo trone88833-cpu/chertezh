@@ -3,6 +3,10 @@
 //   node tools/test-viewer.mjs [--phone] [--slow] [--only id,id] [--shots]
 // --slow — процессор в 4 раза медленнее (слабый телефон; видеокарта всё равно ПК)
 import { chromium } from 'playwright-core';
+import { launchChrome } from './chrome.mjs';
+
+/** адрес движка; другой — переменной BASE_URL (например, открытая копия на другом порту) */
+const BASE = process.env.BASE_URL || 'http://127.0.0.1:5190/';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -12,15 +16,14 @@ const slow = process.argv.includes('--slow');
 const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1].split(',') : null;
 const outDir = join('reports', 'tg');
 mkdirSync(outDir, { recursive: true });
-const executablePath = ['C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find((p) => existsSync(p));
-const browser = await chromium.launch({ executablePath, headless: true, args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
+const browser = await launchChrome(chromium);
 const ctx = phone ? await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true }) : await browser.newContext({ viewport: { width: 1920, height: 1080 } });
 const page = await ctx.newPage();
 if (slow) await (await ctx.newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: 4 });
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 page.on('console', (m) => m.type() === 'error' && !/favicon|404/.test(m.text()) && errors.push(m.text()));
-await page.goto('http://127.0.0.1:5190/', { waitUntil: 'load' });
+await page.goto(BASE, { waitUntil: 'load' });
 await page.waitForFunction(() => window.__ready === true, null, { timeout: 120000 });
 const dev = (phone ? 'phone' : 'pc') + (slow ? '-slow' : '');
 const shot = async (name) => {
@@ -51,7 +54,7 @@ const steps = {
     await shot('03-mission-shuffled');
     await page.evaluate(() => {
       const f = window.__viewer.current.f;
-      const order = ['load_pose', 'seat_peds', 'give_item', 'engine_sound', 'audio_scene', 'drive_window', 'play_destruction', 'portal_broken', 'shake'];
+      const order = ['load_pose', 'seat_peds', 'engine_sound', 'give_item', 'audio_scene', 'drive_window', 'play_destruction', 'portal_broken', 'shake'];
       f.cubes.sort((a, b) => order.indexOf(a.cmd) - order.indexOf(b.cmd));
     });
     await click('Запустить миссию');
@@ -85,7 +88,9 @@ for (const id of Object.keys(steps)) {
     await cardReady();
     if (id === 'dog' || id === 'sign' || id === 'phone' || id === 'push') await page.waitForTimeout(600);
     await steps[id]();
-    const t = await waitDone(limits[id] * 1000);
+    // на программной видеокарте (автопроверка GitHub) кадров мало и игровое время идёт медленнее — ждём дольше
+    const slowGpu = process.env.CHROME_GPU === 'swiftshader' || (process.platform === 'linux' && process.env.CI);
+    const t = await waitDone(limits[id] * 1000 * (slowGpu ? 4 : 1));
     results.push({ id, ok: t !== null, sec: t });
     console.log(`${t !== null ? '✓' : '✗'} ${id}${t !== null ? ` за ${t.toFixed(1)} с` : ` — не засчитан за ${limits[id]} с`}`);
     if (id === 'dog') await shot('05-dog-done');

@@ -1,0 +1,38 @@
+name: Вызов
+description: Взять вызов из CHALLENGES.md или предложить свой
+title: "[вызов] "
+labels: ["вызов"]
+body:
+  - type: dropdown
+    id: which
+    attributes:
+      label: Какой вызов
+      options:
+        - 1. Устоять шагами, как Euphoria
+        - 2. Отражения лучами на телефоне
+        - 3. Подгрузка мира кусками
+        - 4. Мотор из записи своей машины
+        - 5. Другая миссия — по описанию
+        - 6. Звук, который глушат стены
+        - 7. Свой вызов
+    validations:
+      required: true
+  - type: textarea
+    id: plan
+    attributes:
+      label: Что делаю или что предлагаю
+      description: Коротко — идея решения. Для своего вызова — что не так, как это устроено в больших играх (со ссылкой на источник) и как проверить.
+    validations:
+      required: true
+  - type: textarea
+    id: check
+    attributes:
+      label: Как проверить
+      description: Сцена, скрипт или команда, по которой видно, что получилось. Числа — с вкладки «Профайлер» или из npm run bench.
+  - type: checkboxes
+    id: clean
+    attributes:
+      label: Чистота
+      options:
+        - label: В решении нет кода, моделей, звуков и названий из чужих игр
+          required: true

@@ -213,11 +213,21 @@ Object.assign(COMMANDS, {
       yield* c.send('exec', 'physics');
       car.driveTo(M.windowPath(), 10.5);
       c.log(`Физика: «${a.машина}» разгоняется к витрине — газ, руль и тормоз каждый подшаг`, 'info', 'physics');
+      let stuck = 0;
       for (;;) {
         const p = car.body.translation();
         const toGlass = p.z - 2.35 - M.glassZ; // от бампера до стекла
         cube.note = `едет к витрине · ${Math.max(0, toGlass).toFixed(1).replace('.', ',')} м · ${Math.round(car.speed * 3.6)} км/ч`;
         if (toGlass < 1.2) break;
+        // упёрлась (например, в другую машину на дороге) и стоит больше двух секунд — до витрины не доехать
+        stuck = car.speed < 0.3 ? stuck + 1 : 0;
+        if (stuck > 60) {
+          c.log(`«${a.машина}» упёрлась и стоит в ${Math.max(0, toGlass).toFixed(1).replace('.', ',')} м от витрины — приказ не выполнен`, 'err', 'physics');
+          car.drive = null;
+          cube.status = 'fail';
+          cube.note = '';
+          return;
+        }
         yield WAIT;
       }
       cube.note = '';
@@ -306,8 +316,9 @@ PRESETS.push({
   cubes: [
     { cmd: 'load_pose', args: { поза: 'напряжённый водитель' } },
     { cmd: 'seat_peds', args: { за_руль: 'водитель', назад: 'напарник', машина: 'седан' } },
-    { cmd: 'give_item', args: { предмет: 'пистолет', кому: 'напарник', кость: 'правая кисть' } },
+    // как в коде миссии: мотор подменяют раньше, чем появляется пистолет
     { cmd: 'engine_sound', args: { машина: 'седан', мотор: 'злой' } },
+    { cmd: 'give_item', args: { предмет: 'пистолет', кому: 'напарник', кость: 'правая кисть' } },
     { cmd: 'audio_scene', args: { сцена: 'таран автосалона' } },
     { cmd: 'drive_window', args: { машина: 'седан' } },
     { cmd: 'play_destruction', args: { что: 'витрина автосалона' } },

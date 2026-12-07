@@ -4,13 +4,13 @@
 // как на экране, чтобы замер не раздувался.
 //   node tools/measure-limit.mjs [--only pc|phone]
 import { chromium } from 'playwright-core';
+import { launchChrome } from './chrome.mjs';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : null;
 const url = 'http://127.0.0.1:5190/?rec=1';
-const executablePath = ['C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find((p) => existsSync(p));
-const browser = await chromium.launch({ executablePath, headless: true, args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] });
+const browser = await launchChrome(chromium);
 mkdirSync('reports', { recursive: true });
 // прошлые замеры другого устройства сохраняем
 const out = existsSync(join('reports', 'stage8-limit.json')) ? JSON.parse(readFileSync(join('reports', 'stage8-limit.json'), 'utf8')) : {};

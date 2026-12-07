@@ -1,11 +1,12 @@
 // Проверка повторяемости: дважды играет сцену с нуля и сравнивает положение тел в одни и те же кадры.
 //   node tools/check-repeat.mjs s3-mission
 import { chromium } from 'playwright-core';
+import { launchChrome } from './chrome.mjs';
 
 const scene = process.argv[2] ?? 's1-pingpong';
 const fps = 60;
 const checkFrames = [30, 300, 600, 900, 1200];
-const browser = await chromium.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true, args: ['--use-angle=d3d11'] });
+const browser = await launchChrome(chromium);
 
 async function take() {
   const page = await browser.newPage({ viewport: { width: 960, height: 540 } });

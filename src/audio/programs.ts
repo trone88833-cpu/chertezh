@@ -74,6 +74,11 @@ const surface: SNode = {
   else: rnd('step_concrete_0', 'step_concrete_1', 'step_concrete_2'),
 };
 
+/** 07.12: сверчки громче на 22 дБ. При −36 дБ они звучали на 14 дБ тише остального фона (дальний поток, кондиционеры,
+ *  листва) — их не было слышно вовсе, а значит, не слышно и как они притихают после хлопка и возвращаются. Значки сверчков
+ *  (viz/soundpoints.ts) считаются по прежней громкости — размеры днём и ночью те же. */
+export const CRICKET_LIFT_DB = 22;
+
 export const PROGRAMS: Record<string, ProgramDef> = {
   шаги: {
     name: 'шаги прохожего',
@@ -104,7 +109,7 @@ export const PROGRAMS: Record<string, ProgramDef> = {
     name: 'сверчок',
     cat: 'сверчки',
     bus: 'мир',
-    gainDb: -36,
+    gainDb: -36 + CRICKET_LIFT_DB,
     ref: 0.6,
     max: 22,
     root: { t: 'посчитай', what: 'высота', label: 'высота ± 8 %', rate: (_v, r) => r.range(0.92, 1.08), item: { t: 'повтор', item: rec('cricket_loop') } },
@@ -167,7 +172,8 @@ export const PROGRAMS: Record<string, ProgramDef> = {
     name: 'лай',
     cat: 'собаки',
     bus: 'мир',
-    gainDb: -6,
+    // 07.12: было −6 — лай во дворах (17–29 м) приходил на 8 дБ тише фона у дома (кондиционеры, дорога): «собак не слышно»
+    gainDb: 8,
     ref: 3,
     max: 120,
     needs: 'собаки',

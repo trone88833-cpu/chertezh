@@ -2,7 +2,7 @@
 // Цветные и крупные — те сто, что сейчас в колонках; серые мелкие — звучат молча.
 import * as THREE from 'three';
 import type { SoundSystem } from '../audio/mixer';
-import { CAT_COLORS, type Cat } from '../audio/programs';
+import { CAT_COLORS, CRICKET_LIFT_DB, type Cat } from '../audio/programs';
 import { LAYER, setLayer } from './view';
 
 const MAX = 2000;
@@ -25,7 +25,11 @@ function dotTexture() {
 
 export class SoundPoints {
   readonly group = new THREE.Group();
-  private live: THREE.Points;
+  // в колонках — три размера по громкости у слушателя (07.12): громкие крупнее, ночью сверчки на 8 дБ громче — точки крупнее,
+  // после выстрела притихшие — мельче (или уходят из колонок)
+  private liveL: THREE.Points;
+  private liveM: THREE.Points;
+  private liveS: THREE.Points;
   private quiet: THREE.Points;
   private col = new THREE.Color();
 
@@ -43,20 +47,25 @@ export class SoundPoints {
       return p;
     };
     this.quiet = mk(5, 0.55);
-    this.live = mk(11, 1);
-    this.group.add(this.quiet, this.live);
+    this.liveS = mk(7, 1);
+    this.liveM = mk(10, 1);
+    this.liveL = mk(14, 1);
+    this.group.add(this.quiet, this.liveS, this.liveM, this.liveL);
     setLayer(this.group, LAYER.sound);
     scene.add(this.group);
   }
 
-  update(S: SoundSystem | null) {
-    const sets = [this.live, this.quiet];
-    const counts = [0, 0];
+  /** all: false — только те, что сейчас в колонках (серые «молчащие» не рисуем: в сценах зон они забивали кадр, 07.12) */
+  update(S: SoundSystem | null, all = true) {
+    const sets = [this.liveL, this.liveM, this.liveS, this.quiet];
+    const counts = [0, 0, 0, 0];
     if (S) {
       for (const v of S.voices) {
         // музыка, радио, дождь вокруг слушателя — без места в мире, значка нет
         if (v.prog.flat) continue;
-        const k = v.live ? 0 : 1;
+        const lv = v.key === 'сверчок' ? v.level - CRICKET_LIFT_DB : v.level; // сверчки подняты в звуке, значки — по прежней шкале
+        const k = !v.live ? 3 : lv > -62 ? 0 : lv > -75 ? 1 : 2;
+        if (k === 3 && !all) continue;
         if (counts[k] >= MAX) continue;
         const geo = sets[k].geometry;
         const pa = geo.attributes.position.array as Float32Array;

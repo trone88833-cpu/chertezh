@@ -38,49 +38,184 @@ export function buildCarMesh(model: CarModelId, color: string): THREE.Group {
     s.absarc(cx, 0.34, 0.42, Math.PI, 0, true);
     s.lineTo(cx + 0.42, 0.24);
   };
-  s.moveTo(-hl + 0.05, 0.3);
-  arch(WHEEL.zR);
+  // 07.12: кузов полый (раньше машина была сплошным бруском). Раньше весь профиль борта вытягивался
+  // на всю ширину — до линии окон машина была сплошной, сквозь стёкла виднелась плоская крышка, а сиденья и руль тонули в ней.
+  // Теперь сплошные только капот (от основания лобового стекла вперёд) и багажник (за спинкой заднего дивана), между ними —
+  // две тонкие боковины (двери), пол и приборная панель; силуэт снаружи тот же.
+  const zA = d.wsZ; // основание лобового стекла: перед ним капот
+  const zB = SEATS.rear.z - 0.38; // за спинкой заднего дивана: багажник
+  // 07.12: нарезка скосов и дуг — умеренная: модель занимает в видеопамяти движка столько же, сколько до правок (~234 КБ).
+  // С полым кузовом и стёклами она выросла до 442 КБ, и седан с купе (или с записью витрины) перестали помещаться в 512 КБ —
+  // «не хватает памяти для sedan.mdl», седан не появлялся.
+  const ext = (sh: THREE.Shape, depth: number, x: number, bevel = 0.05, segs = 2, curve = 10) => {
+    const geo = new THREE.ExtrudeGeometry(sh, { depth, bevelEnabled: true, bevelSize: bevel, bevelThickness: bevel, bevelSegments: segs, curveSegments: curve });
+    geo.rotateY(-Math.PI / 2);
+    geo.translate(x, 0, 0);
+    const m = new THREE.Mesh(geo, paint(color));
+    m.castShadow = m.receiveShadow = true;
+    g.add(m);
+    return m;
+  };
+  // верх боковины в салоне — прямая от (zA; 0,93) до (rearZ + 0,15; 0,97)
+  const beltY = (z: number) => 0.93 + (0.97 - 0.93) * ((zA - z) / (zA - (d.rearZ + 0.15)));
+  // задняя арка: окружность (zR; 0,34) радиус 0,42 — где её пересекает плоскость z
+  const archAng = (z: number) => Math.acos(Math.max(-1, Math.min(1, (z - WHEEL.zR) / 0.42)));
+  // капот: от zA вперёд, с передней аркой
+  s.moveTo(zA, 0.3);
   arch(WHEEL.zF);
   s.lineTo(hl - 0.05, 0.3);
   s.quadraticCurveTo(hl + 0.06, 0.42, hl + 0.02, 0.62);
   s.lineTo(hl - 0.1, 0.76);
-  s.quadraticCurveTo(hl - 0.75, 0.86, d.wsZ, 0.93);
-  s.lineTo(d.rearZ + 0.15, 0.97);
-  s.quadraticCurveTo(-hl + 0.1, 0.97, -hl + 0.02, 0.86);
-  s.lineTo(-hl - 0.02, 0.62);
-  s.quadraticCurveTo(-hl - 0.04, 0.4, -hl + 0.05, 0.3);
-  const bodyGeo = new THREE.ExtrudeGeometry(s, { depth: d.W - 0.1, bevelEnabled: true, bevelSize: 0.05, bevelThickness: 0.05, bevelSegments: 3, curveSegments: 14 });
-  bodyGeo.rotateY(-Math.PI / 2);
-  bodyGeo.translate((d.W - 0.1) / 2, 0, 0);
-  const body = new THREE.Mesh(bodyGeo, paint(color));
-  body.castShadow = body.receiveShadow = true;
-  g.add(body);
-  // стеклянный верх: лобовое, боковые, заднее
-  const c = new THREE.Shape();
-  c.moveTo(d.wsZ, 0.93);
-  c.quadraticCurveTo(d.wsZ - 0.5, d.roofY - 0.12, d.roofF, d.roofY);
-  c.lineTo(d.roofB, d.roofY + 0.01);
-  c.quadraticCurveTo(d.roofB - 0.42, d.roofY - 0.04, d.rearZ, 0.97);
-  c.lineTo(d.wsZ, 0.93);
-  const cabGeo = new THREE.ExtrudeGeometry(c, { depth: d.W - 0.34, bevelEnabled: true, bevelSize: 0.04, bevelThickness: 0.04, bevelSegments: 2, curveSegments: 12 });
-  cabGeo.rotateY(-Math.PI / 2);
-  cabGeo.translate((d.W - 0.34) / 2, 0, 0);
-  const cab = new THREE.Mesh(cabGeo, glass('#1a2a35', 0.5));
-  cab.castShadow = true;
-  g.add(cab);
-  // крыша и стойки окраской кузова
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(d.W - 0.3, 0.05, d.roofF - d.roofB + 0.1), paint(color));
-  roof.position.set(0, d.roofY + 0.03, (d.roofF + d.roofB) / 2);
+  s.quadraticCurveTo(hl - 0.75, 0.86, zA, 0.93);
+  s.lineTo(zA, 0.3);
+  ext(s, d.W - 0.1, (d.W - 0.1) / 2, 0.05, 2, 8);
+  // багажник: от zB назад, с частью задней арки
+  const r = new THREE.Shape();
+  const aB = archAng(zB);
+  r.moveTo(zB, beltY(zB));
+  r.lineTo(d.rearZ + 0.15, 0.97);
+  r.quadraticCurveTo(-hl + 0.1, 0.97, -hl + 0.02, 0.86);
+  r.lineTo(-hl - 0.02, 0.62);
+  r.quadraticCurveTo(-hl - 0.04, 0.4, -hl + 0.05, 0.3);
+  r.lineTo(WHEEL.zR - 0.42, 0.3);
+  r.lineTo(WHEEL.zR - 0.42, 0.34);
+  r.absarc(WHEEL.zR, 0.34, 0.42, Math.PI, aB, true);
+  r.lineTo(zB, beltY(zB));
+  ext(r, d.W - 0.1, (d.W - 0.1) / 2, 0.05, 2, 8);
+  // боковины салона: от zA до zB, низ — порог 0,3 и край задней арки. 07.12 (посадка «сквозь дверь»): со стороны водителя
+  // (+x) передняя дверь — отдельная часть на петле у переднего края (g.userData.door), её открывает сцена посадки.
+  const xS = (d.W - 0.1) / 2; // наружная плоскость боковин
+  const bZ = (d.roofF + d.roofB) / 2 - 0.05; // средняя стойка
+  const zD = bZ + 0.04; // задний край передней двери — у средней стойки
+  const sidePart = (z0: number, z1: number) => {
+    // кусок боковины от z0 (впереди) до z1 (сзади); если доходит до задней арки — с её вырезом
+    const sh = new THREE.Shape();
+    sh.moveTo(z0, 0.3);
+    if (z1 <= WHEEL.zR + 0.42) {
+      sh.lineTo(WHEEL.zR + 0.42, 0.3);
+      sh.lineTo(WHEEL.zR + 0.42, 0.34);
+      sh.absarc(WHEEL.zR, 0.34, 0.42, 0, archAng(z1), false);
+    } else sh.lineTo(z1, 0.3);
+    sh.lineTo(z1, beltY(z1));
+    sh.lineTo(z0, beltY(z0));
+    sh.lineTo(z0, 0.3);
+    return sh;
+  };
+  const T = 0.06;
+  ext(sidePart(zA, zB), T, -xS + T, 0.02, 1, 8); // сторона пассажира целиком
+  ext(sidePart(zD - 0.006, zB), T, xS, 0.02, 1, 8); // сторона водителя за дверью
+  const door = new THREE.Group(); // петля: передний край двери, наружная плоскость
+  door.position.set(xS, 0, zA);
+  g.add(door);
+  const doorPanel = ext(sidePart(zA, zD + 0.006), T, xS, 0.02, 1, 8);
+  g.remove(doorPanel);
+  doorPanel.position.set(-xS, 0, -zA);
+  door.add(doorPanel);
+  g.userData.door = door;
+  // ручки дверей
+  const handleMat = std('#1c1d20', 0.4, 0.3);
+  for (const sx of [-1, 1]) {
+    const h = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.035, 0.16), handleMat);
+    h.position.set(sx * (xS + 0.025), 0.8, zD + 0.2);
+    if (sx === 1) {
+      h.position.x -= xS;
+      h.position.z -= zA;
+      door.add(h);
+    } else g.add(h);
+  }
+  // пол салона и приборная панель
+  const inner = std('#26282c', 0.85);
+  const floor = new THREE.Mesh(new THREE.BoxGeometry(d.W - 0.2, 0.06, zA - zB), inner);
+  floor.position.set(0, 0.31, (zA + zB) / 2);
+  floor.receiveShadow = true;
+  g.add(floor);
+  // приборная панель — неглубокая, руль (STEER.z = 0,48) стоит перед ней, а не в ней
+  const dash = new THREE.Mesh(new THREE.BoxGeometry(d.W - 0.2, 0.3, 0.22), inner);
+  dash.position.set(0, 0.79, zA - 0.11);
+  dash.castShadow = dash.receiveShadow = true;
+  g.add(dash);
+  // 07.12 («что это за машина»: стекло было одним сплошным прозрачным объёмом — пузырём над салоном, крыша — доской на
+  // двух палках). Теперь как у седана: тонкие стёкла — лобовое и заднее изогнутыми листами, боковые окна в плоскости борта;
+  // стойки (передние вдоль лобового, средние, задние вдоль заднего стекла) и крыша на всю ширину — окраской кузова.
+  const gx = xS - 0.07; // плоскость боковых окон — чуть внутри борта
+  const glassMat = glass('#24384a', 0.4);
+  const A0 = new THREE.Vector2(d.wsZ, 0.93), A1 = new THREE.Vector2(d.wsZ - 0.5, d.roofY - 0.12), A2 = new THREE.Vector2(d.roofF, d.roofY);
+  const C0 = new THREE.Vector2(d.roofB, d.roofY), C1 = new THREE.Vector2(d.roofB - 0.42, d.roofY - 0.04), C2 = new THREE.Vector2(d.rearZ, 0.97);
+  const qpts = (p0: THREE.Vector2, p1: THREE.Vector2, p2: THREE.Vector2, n: number) => new THREE.QuadraticBezierCurve(p0, p1, p2).getPoints(n);
+  // лист стекла поперёк машины по кривой профиля (лобовое, заднее)
+  const sheet = (pts: THREE.Vector2[], hw: number) => {
+    const pos: number[] = [];
+    const idx: number[] = [];
+    pts.forEach((p, i) => {
+      pos.push(-hw, p.y, p.x, hw, p.y, p.x);
+      if (i > 0) idx.push(2 * i - 2, 2 * i - 1, 2 * i, 2 * i - 1, 2 * i + 1, 2 * i);
+    });
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    return new THREE.Mesh(geo, glassMat);
+  };
+  g.add(sheet(qpts(A0, A1, A2, 14), gx));
+  g.add(sheet(qpts(C0, C1, C2, 14), gx));
+  // плоская фигура в плоскости борта x = const (профиль z, y)
+  const flat = (pts: THREE.Vector2[], x: number, mat: THREE.Material) => {
+    const geo = new THREE.ShapeGeometry(new THREE.Shape(pts));
+    geo.rotateY(-Math.PI / 2);
+    geo.translate(x, 0, 0);
+    return new THREE.Mesh(geo, mat);
+  };
+  // боковые окна: переднее — от лобового до средней стойки, заднее — от средней стойки до заднего стекла (широкая
+  // закрашенная задняя стойка сбоку читалась «плавником» — теперь задняя стойка такая же дуга, как передняя)
+  const frontWin = () => [new THREE.Vector2(zA, 0.93), ...qpts(A0, A1, A2, 10).slice(1), new THREE.Vector2(zD, d.roofY), new THREE.Vector2(zD, beltY(zD))];
+  const rearWin = [new THREE.Vector2(bZ - 0.04, beltY(bZ - 0.04)), new THREE.Vector2(bZ - 0.04, d.roofY), ...qpts(C0, C1, C2, 10), new THREE.Vector2(d.rearZ + 0.15, 0.97)];
+  for (const sx of [-1, 1]) {
+    g.add(flat(rearWin, sx * gx, glassMat));
+    if (sx === -1) g.add(flat(frontWin(), -gx, glassMat));
+  }
+  // переднее окно водителя — в двери, открывается вместе с ней; рамка окна на двери
+  const dw = flat(frontWin(), gx - xS, glassMat);
+  dw.position.z = -zA;
+  door.add(dw);
+  const tube = (curve: THREE.Curve<THREE.Vector3>, r: number) => {
+    const m = new THREE.Mesh(new THREE.TubeGeometry(curve, 12, r, 6, false), paint(color));
+    m.castShadow = true;
+    return m;
+  };
+  const v3 = (x: number, p: THREE.Vector2) => new THREE.Vector3(x, p.y, p.x);
+  const doorFrame = new THREE.Group();
+  doorFrame.add(tube(new THREE.QuadraticBezierCurve3(v3(gx, A0), v3(gx, A1), v3(gx, A2)), 0.028));
+  doorFrame.add(tube(new THREE.LineCurve3(new THREE.Vector3(gx, d.roofY, d.roofF), new THREE.Vector3(gx, d.roofY, zD)), 0.028));
+  doorFrame.add(tube(new THREE.LineCurve3(new THREE.Vector3(gx, d.roofY, zD), new THREE.Vector3(gx, beltY(zD), zD)), 0.028));
+  doorFrame.position.set(-xS, 0, -zA);
+  door.add(doorFrame);
+  // стойки кузова: передние вдоль лобового стекла, задние вдоль заднего, средние; крыша на всю ширину
+  for (const sx of [-1, 1]) {
+    g.add(tube(new THREE.QuadraticBezierCurve3(v3(sx * (gx + 0.01), A0), v3(sx * (gx + 0.01), A1), v3(sx * (gx + 0.01), A2)), 0.05));
+    g.add(tube(new THREE.QuadraticBezierCurve3(v3(sx * (gx + 0.01), C0), v3(sx * (gx + 0.01), C1), v3(sx * (gx + 0.01), C2)), 0.05)); // задняя
+    const b =new THREE.Mesh(new THREE.BoxGeometry(0.06, d.roofY - beltY(bZ), 0.11), paint(color));
+    b.position.set(sx * (gx + 0.01), (d.roofY + beltY(bZ)) / 2, bZ);
+    b.castShadow = true;
+    g.add(b);
+  }
+  // крыша — скруглённая панель (вид сверху — прямоугольник со скруглёнными углами), края со скосом
+  const rw = gx + 0.03, rf = d.roofF + 0.04, rb = d.roofB - 0.04, rr = 0.14;
+  const rs = new THREE.Shape();
+  rs.moveTo(-rw + rr, rb);
+  rs.lineTo(rw - rr, rb);
+  rs.quadraticCurveTo(rw, rb, rw, rb + rr);
+  rs.lineTo(rw, rf - rr);
+  rs.quadraticCurveTo(rw, rf, rw - rr, rf);
+  rs.lineTo(-rw + rr, rf);
+  rs.quadraticCurveTo(-rw, rf, -rw, rf - rr);
+  rs.lineTo(-rw, rb + rr);
+  rs.quadraticCurveTo(-rw, rb, -rw + rr, rb);
+  const roofGeo = new THREE.ExtrudeGeometry(rs, { depth: 0.012, bevelEnabled: true, bevelSize: 0.03, bevelThickness: 0.018, bevelSegments: 2, curveSegments: 5 });
+  roofGeo.rotateX(Math.PI / 2);
+  roofGeo.translate(0, d.roofY + 0.03, 0);
+  const roof = new THREE.Mesh(roofGeo, paint(color));
   roof.castShadow = true;
   g.add(roof);
-  const pillar = (z: number, y0: number) => {
-    for (const sx of [-1, 1]) {
-      const p = new THREE.Mesh(new THREE.BoxGeometry(0.06, d.roofY - y0, 0.09), paint(color));
-      p.position.set(sx * (d.W / 2 - 0.19), (d.roofY + y0) / 2, z);
-      g.add(p);
-    }
-  };
-  pillar((d.roofF + d.roofB) / 2 - 0.05, 0.95);
   // фары и фонари
   const head = std('#f4f1e8', 0.2, 0, { emissive: '#fff6dd', emissiveIntensity: 0.6 });
   const tail = std('#7a0d10', 0.3, 0, { emissive: '#ff2020', emissiveIntensity: 0.35 });

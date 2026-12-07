@@ -1,0 +1,28 @@
+name: Ошибка
+description: Что-то не работает или работает не так
+title: "[ошибка] "
+labels: ["ошибка"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: Что случилось
+      description: Что делали, что ожидали, что вышло
+    validations:
+      required: true
+  - type: input
+    id: where
+    attributes:
+      label: Где
+      description: Адрес страницы (например, /?scene=s5-dog), метка главы или «приложение в Telegram»
+  - type: input
+    id: device
+    attributes:
+      label: Устройство и браузер
+      description: Например, «Windows 11, Chrome 131» или «iPhone 13, Telegram»
+  - type: textarea
+    id: console
+    attributes:
+      label: Консоль редактора или браузера
+      description: Если есть красные строки — вставьте их
+      render: text

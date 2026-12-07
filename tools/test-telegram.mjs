@@ -4,10 +4,13 @@
 // отрезаны — наружу ничего не уходит.
 //   node tools/test-telegram.mjs
 import { chromium } from 'playwright-core';
+import { launchChrome } from './chrome.mjs';
+
+/** адрес движка; другой — переменной BASE_URL (например, открытая копия на другом порту) */
+const BASE = process.env.BASE_URL || 'http://127.0.0.1:5190/';
 import { existsSync } from 'node:fs';
 
-const executablePath = ['C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find((p) => existsSync(p));
-const browser = await chromium.launch({ executablePath, headless: true, args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] });
+const browser = await launchChrome(chromium);
 
 const fake = (V) => `(() => {
   const V = ${JSON.stringify(V)};
@@ -46,11 +49,11 @@ async function open(V, { cloudInit = null, startParam = '' } = {}) {
   await ctx.route('**/*', (r) => {
     const u = r.request().url();
     if (u.startsWith('https://telegram.org/js/telegram-web-app.js')) return r.fulfill({ contentType: 'text/javascript', body: fake(V) });
-    if (u.startsWith('http://127.0.0.1:5190/')) return r.continue();
+    if (u.startsWith(BASE)) return r.continue();
     return r.abort();
   });
   await page.addInitScript(([c, s]) => ((window.__cloudInit = c), (window.__startParam = s)), [cloudInit, startParam]);
-  await page.goto(`http://127.0.0.1:5190/#tgWebAppData=query_id%3Dtest&tgWebAppVersion=${V}&tgWebAppPlatform=android`, { waitUntil: 'load' });
+  await page.goto(`${BASE}#tgWebAppData=query_id%3Dtest&tgWebAppVersion=${V}&tgWebAppPlatform=android`, { waitUntil: 'load' });
   await page.waitForFunction(() => window.__ready === true, null, { timeout: 120000 });
   return { ctx, page, errors };
 }
@@ -61,7 +64,7 @@ async function open(V, { cloudInit = null, startParam = '' } = {}) {
   const saved = JSON.stringify({ v: 1, started: true, ticket: 'dog', done: ['disk', 'kitten'] });
   const { ctx, page, errors } = await open('8.0', { cloudInit: { 'chertezh-studio-v1': saved } });
   const log = () => page.evaluate(() => window.__tglog);
-  check((await page.locator('.vw-door').count()) === 4, 'первый экран с четырьмя дверями');
+  check((await page.locator('.vw-door').count()) >= 4, 'первый экран с четырьмя дверями');
   check((await page.evaluate(() => window.__viewer.progress.ticket)) === 'dog', 'прогресс прочитан из облака Telegram (тикет «собака»)');
   check((await log()).includes('swipes') && (await log()).includes('header'), 'цвет шапки и запрет смахивания вызваны');
   await page.evaluate(() => window.__viewer.debugGoto('ticket:fog'));
@@ -69,7 +72,7 @@ async function open(V, { cloudInit = null, startParam = '' } = {}) {
   check((await log()).includes('back.show'), 'в истории показана кнопка «назад» Telegram');
   await page.evaluate(() => window.Telegram.WebApp.BackButton.f?.());
   await page.waitForTimeout(500);
-  check((await page.locator('.vw-door').count()) === 4, '«назад» Telegram возвращает на первый экран');
+  check((await page.locator('.vw-door').count()) >= 4, '«назад» Telegram возвращает на первый экран');
   check((await log()).includes('cloud.set'), 'прогресс записан в облако Telegram');
   await page.evaluate(() => window.__viewer.debugGoto('ticket:release'));
   await page.waitForSelector('.vw-card .vw-ticket', { timeout: 30000 });
@@ -97,7 +100,7 @@ async function open(V, { cloudInit = null, startParam = '' } = {}) {
 {
   console.log('— Telegram 6.0 (старый)');
   const { ctx, page, errors } = await open('6.0');
-  check((await page.locator('.vw-door').count()) === 4, 'первый экран открылся');
+  check((await page.locator('.vw-door').count()) >= 4, 'первый экран открылся');
   const log = await page.evaluate(() => window.__tglog);
   check(!log.includes('cloud.get') && !log.includes('back.show'), 'облако и «назад» не вызывались');
   await page.evaluate(() => window.__viewer.debugGoto('ticket:name'));

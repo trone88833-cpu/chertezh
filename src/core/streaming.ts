@@ -69,6 +69,11 @@ export class Loader implements TickSystem {
   readonly loaded = new Set<string>();
   /** что сейчас читается — для окна «Загрузка и память» */
   current: Request | null = null;
+  /** нужен ли файл прямо сейчас (машина в мире, запись играет…) — такие загрузчик не выгружает.
+   *  Не задано — не выгружаем ничего. */
+  inUse: ((file: string) => boolean) | null = null;
+  /** когда файл оказался в памяти — выгружаем сначала самые давние */
+  private loadedAt = new Map<string, number>();
   constructor(
     readonly disk: Disk,
     readonly memory: Memory,
@@ -79,6 +84,7 @@ export class Loader implements TickSystem {
     this.queue = [];
     this.done = [];
     this.loaded.clear();
+    this.loadedAt.clear();
     this.current = null;
     this.memory.reset();
   }
@@ -96,8 +102,42 @@ export class Loader implements TickSystem {
   /** выгрузить файл из памяти (чтобы загрузку можно было посмотреть ещё раз) */
   unload(name: string) {
     this.loaded.delete(name);
+    this.loadedAt.delete(name);
     this.memory.blocks = this.memory.blocks.filter((b) => b.file !== name);
     this.done = this.done.filter((r) => r.file.name !== name);
+  }
+
+  /** Места нет: выгрузить из этой памяти самый давний файл, который сейчас не нужен (так делают
+   *  большие движки — в памяти держат то, что нужно рядом с игроком, остальное уступает место). */
+  private evictOne(e: Engine, pool: Pool, forFile: string): boolean {
+    if (!this.inUse || pool === 'snd') return false;
+    const names = [...new Set(this.memory.blocks.filter((b) => b.pool === pool).map((b) => b.file))].filter(
+      (n) => n !== forFile && this.loaded.has(n) && !this.queue.some((q) => q.file.name === n) && !this.inUse!(n),
+    );
+    if (!names.length) return false;
+    names.sort((a, b) => (this.loadedAt.get(a) ?? 0) - (this.loadedAt.get(b) ?? 0));
+    const n = names[0];
+    const cells = this.memory.blocks.filter((b) => b.file === n).reduce((s, b) => s + b.cells, 0);
+    this.unload(n);
+    e.emit({ type: 'log', text: `Загрузчик: для «${forFile}» нет места (память: ${POOL_RU[pool]}) — выгружаю «${n}», сейчас он не нужен (${cells} яч.)`, level: 'warn', ws: 'loader' });
+    e.emit({ type: 'pulse', from: 'loader', to: 'memory', kind: 'command', dur: 0.3 });
+    return true;
+  }
+
+  /** Найти место под заявку; не хватает — выгрузить ненужное и попробовать ещё. */
+  private place(e: Engine, r: Request): boolean {
+    for (let tries = 0; tries < 32; tries++) {
+      r.sys = r.file.sys ? this.memory.alloc(r.file.name, 'sys', r.file.sys) : null;
+      r.gfx = r.file.gfx ? this.memory.alloc(r.file.name, 'gfx', r.file.gfx) : null;
+      r.snd = r.file.snd ? this.memory.alloc(r.file.name, 'snd', r.file.snd) : null;
+      const miss: Pool | null = r.file.sys && !r.sys ? 'sys' : r.file.gfx && !r.gfx ? 'gfx' : r.file.snd && !r.snd ? 'snd' : null;
+      if (!miss) return true;
+      // то, что уже заняли под эту заявку, возвращаем — иначе ячейки повиснут занятыми
+      this.memory.blocks = this.memory.blocks.filter((b) => b.file !== r.file.name);
+      r.sys = r.gfx = r.snd = null;
+      if (!this.evictOne(e, miss, r.file.name)) return false;
+    }
+    return false;
   }
 
   request(e: Engine, name: string): boolean {
@@ -124,6 +164,7 @@ export class Loader implements TickSystem {
     if (gfx) gfx.filled = f.gfx;
     if (snd) snd.filled = f.snd!;
     this.loaded.add(name);
+    this.loadedAt.set(name, e.tickNo);
     this.done.unshift({ file: f, read: fileBytes(f), state: 'done', startTick: e.tickNo, doneTick: e.tickNo, sys, gfx, snd });
   }
 
@@ -134,11 +175,8 @@ export class Loader implements TickSystem {
       const r = this.queue[0];
       this.current = r;
       if (r.state === 'queued') {
-        r.sys = r.file.sys ? this.memory.alloc(r.file.name, 'sys', r.file.sys) : null;
-        r.gfx = r.file.gfx ? this.memory.alloc(r.file.name, 'gfx', r.file.gfx) : null;
-        r.snd = r.file.snd ? this.memory.alloc(r.file.name, 'snd', r.file.snd) : null;
-        if ((r.file.sys && !r.sys) || (r.file.gfx && !r.gfx) || (r.file.snd && !r.snd)) {
-          e.emit({ type: 'log', text: `Загрузчик: не хватает памяти для «${r.file.name}»`, level: 'err', ws: 'loader' });
+        if (!this.place(e, r)) {
+          e.emit({ type: 'log', text: `Загрузчик: не хватает памяти для «${r.file.name}» — всё, что в ней лежит, сейчас нужно`, level: 'err', ws: 'loader' });
           this.queue.shift();
           continue;
         }
@@ -163,6 +201,7 @@ export class Loader implements TickSystem {
         this.done.unshift(r);
         this.done.length = Math.min(this.done.length, 8);
         this.loaded.add(r.file.name);
+        this.loadedAt.set(r.file.name, e.tickNo);
         e.emit({ type: 'log', text: `Загрузчик: «${r.file.name}» загружен за ${r.doneTick - r.startTick + 1} тактов`, level: 'ok', ws: 'loader' });
       }
     }

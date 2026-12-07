@@ -1,0 +1,29 @@
+# На первое время правки кода (pull request) без договорённости вежливо закрываются: вопросы — в Telegram-канал,
+# вызовы и миссии — в задачи. Чтобы начать принимать правки, удалите этот файл (см. CONTRIBUTING.md).
+# Код присланной правки здесь не запускается и не скачивается: только комментарий и закрытие.
+name: Правки — пока по договорённости
+
+on:
+  pull_request_target:
+    types: [opened, reopened]
+
+permissions:
+  pull-requests: write
+  issues: write
+
+jobs:
+  close:
+    if: github.event.pull_request.author_association != 'OWNER' && github.event.pull_request.author_association != 'MEMBER' && github.event.pull_request.author_association != 'COLLABORATOR'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const body = [
+              'Спасибо за правку! Пока мы принимаем правки кода только по договорённости:',
+              'откройте задачу — «Вызов», «Миссия для „Миссий от зрителей“» или «Ошибка» — и опишите, что хотите сделать.',
+              'Вопросы и идеи — в Telegram-канале (ссылка — в начале README). Подробно — в CONTRIBUTING.md.',
+            ].join('\n');
+            const pr = context.payload.pull_request.number;
+            await github.rest.issues.createComment({ ...context.repo, issue_number: pr, body });
+            await github.rest.pulls.update({ ...context.repo, pull_number: pr, state: 'closed' });

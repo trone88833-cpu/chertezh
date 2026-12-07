@@ -41,16 +41,20 @@ const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 export function quarterZones(): Zone[] {
   const z = (name: string, shape: Shape, margin: number, rules: ZoneRule[], loop?: Zone['loop']): Zone => ({ name, shape, margin, rules, loop, active: false, loopVoices: [], loopSig: '', point: new THREE.Vector3(), played: 0, cut: 0, last: '' });
   return [
-    z('Парк', { k: 'коробка', min: V(-34, 0, 7.5), max: V(26, 6, 30) }, 12, [
-      { prog: 'птица зоны', when: 'день без дождя', perMin: 16, y: [2, 5] },
+    // парк включается, когда слушатель в нём (07.12: было «за 12 м» — зона загоралась, пока прохожий ещё шёл по тротуару,
+    // и «заходишь в зону — она подсвечивается» в кадре не совпадало с заходом)
+    z('Парк', { k: 'коробка', min: V(-34, 0, 7.5), max: V(26, 6, 30) }, 0.5, [
+      { prog: 'птица зоны', when: 'день без дождя', perMin: 90, y: [2, 5] }, // 07.12: при 16, 40 и 60 в минуту за 7 с в парке — одна-четыре вспышки
       { prog: 'сова', when: 'ночь', perMin: 7, y: [3, 6] },
     ]),
-    z('Дворы за домами', { k: 'шар', c: V(-12, 1, -34), r: 12 }, 40, [
-      { prog: 'лай', when: 'день', perMin: 10, burst: 3, vars: { далеко: true } },
+    // дворы и труба (07.12): включение 18 и 12 м вместо 40 и 25 — иначе горели, пока прохожий шёл по другой стороне улицы
+    // (и шар дворов закрывал кадр у трубы); у дома на тротуаре дворы включены
+    z('Дворы за домами', { k: 'шар', c: V(-12, 1, -34), r: 12 }, 18, [
+      { prog: 'лай', when: 'день', perMin: 40, burst: 3, vars: { далеко: true } }, // 07.12: при 10 и 24 в минуту после «добавляем собак» первая серия лая — через 4 с
       { prog: 'лай', when: 'ночь', perMin: 16, burst: 3, vars: { далеко: true } },
     ]),
     z('Дорога', { k: 'линия', a: V(-70, 0.6, 0), b: V(70, 0.6, 0) }, 45, [], { prog: 'гул дороги', when: 'всегда' }),
-    z('Водосточная труба', { k: 'линия', a: V(-19.55, 7.3, -8.25), b: V(-19.55, 0.35, -8.25) }, 25, [], { prog: 'вода', when: 'всегда' }),
+    z('Водосточная труба', { k: 'линия', a: V(-19.55, 7.3, -8.25), b: V(-19.55, 0.35, -8.25) }, 12, [], { prog: 'вода', when: 'всегда' }),
     z('Дождь над кварталом', { k: 'коробка', min: V(-100, 0, -100), max: V(100, 40, 100) }, 0, [], { prog: 'дождь', when: 'дождь' }),
   ];
 }
@@ -88,6 +92,12 @@ export class City {
   containers: THREE.Vector3[] = [];
   /** решения цеха — для окна «Звук» */
   log: string[] = [];
+  /** вспышки для окна мира: где и когда зона сыграла короткий звук (или заявку отсекли); живут ~1 с */
+  pings: { pos: THREE.Vector3; t: number; cat: string; cut: boolean; big?: boolean }[] = [];
+  private ping(pos: THREE.Vector3, prog: string, cut: boolean, big = false) {
+    this.pings.push({ pos: pos.clone(), t: this.S.time, cat: PROGRAMS[prog]?.cat ?? '', cut, big });
+    if (this.pings.length > 60) this.pings.splice(0, this.pings.length - 60);
+  }
   private pending: Pending[] = [];
   private birdQuiet = new Map<object, number>();
   /** последний громкий звук: где и до какого времени рядом с ним птицы молчат */
@@ -164,7 +174,7 @@ export class City {
     for (const v of S.voices)
       if (v.key === 'сверчок') {
         let m = !crickets ? -120 : night ? 8 : rain ? -10 : 0;
-        if (v.quietUntil !== undefined && v.quietUntil > S.time) m -= 36 * Math.min(1, (v.quietUntil - S.time) / 4);
+        if (v.quietUntil !== undefined && v.quietUntil > S.time) m -= 36 * Math.min(1, (v.quietUntil - S.time) / 1);
         v.mod = m;
       }
     // зоны: включение, правила, звуки в случайных точках, линии — из ближайшей точки
@@ -209,6 +219,7 @@ export class City {
           p.zone.cut++;
           p.zone.last = `«${p.prog}» отсечена: «${need}» нет в таблице мира`;
           S.reject(p.prog, `зона «${p.zone.name}»`, `«${need}» (число ${groupDigits(jenkins(need))}) нет в таблице мира`);
+          this.ping(p.pos, p.prog, true);
           continue;
         }
         e.emit({ type: 'custom', name: 'tableHit', data: { table: 'мир', index: row.index, soft: true } });
@@ -216,6 +227,7 @@ export class City {
       p.zone.played++;
       p.zone.last = `«${p.prog}» — сыграна`;
       S.play(p.prog, p.pos, p.vars, `зона «${p.zone.name}»`, null, p.prog !== 'птица зоны');
+      this.ping(p.pos, p.prog, false);
     }
     this.tickMusic();
   }
@@ -224,6 +236,7 @@ export class City {
   loud(pos: THREE.Vector3, where: string) {
     const S = this.S;
     S.play('хлопок', pos, {}, `хлопок ${where}`, 'script');
+    this.ping(pos, 'хлопок', false, true);
     let birds = 0,
       crickets = 0;
     for (const b of S.birds)
@@ -234,7 +247,10 @@ export class City {
     for (const v of S.voices) {
       if ((v.key === 'птица' || v.key === 'птица зоны') && v.pos.distanceTo(pos) < 45) S.removeVoice(v);
       if (v.key === 'сверчок' && v.pos.distanceTo(pos) < 30) {
-        v.quietUntil = S.time + this.rng.range(6, 12);
+        // 07.12: молчат ~3,8 с и за 1 с возвращаются. Замер звука дубля: при «молчат 4 с, возвращаются за 2 с» притихший сверчок
+        // вылетал из колонок (места занимали другие звуки) и возвращался в колонки только почти на полной громкости — через
+        // 5,4–6,2 с, в самом конце дубля; на «через несколько секунд возвращаются» его не было слышно
+        v.quietUntil = S.time + this.rng.range(4.8, 5.2);
         crickets++;
       }
     }
@@ -244,6 +260,7 @@ export class City {
       if (d > 30) continue;
       const sila = -20 * Math.log10(Math.max(1, d) / 3);
       S.play('контейнер', c, { сила: sila }, 'контейнер (отзывается на хлопок)', 'physics');
+      this.ping(c.clone().setY(c.y + 0.4), 'контейнер', false, true);
       hum = `, контейнер в ${Math.round(d)} м отозвался гулом`;
     }
     this.scare = { pos: pos.clone(), until: S.time + 14 };
@@ -269,6 +286,8 @@ export class City {
     this.note(`музыка: событие «${ev}» — дорожки ${on.length ? on.map((i) => STEM_NAMES[i]).join(', ') : 'выключены'}`);
   }
 
+  /** звучит ли сам разговор после звонка (можно выключить: приглушение музыки и подмена радио остаются) */
+  talkSound = true;
   private talkAt = -1;
   private talkPos: THREE.Vector3 | null = null;
   /** звонок: звенит телефон, потом разговор (звук едет вместе с машиной) */
@@ -294,7 +313,7 @@ export class City {
     const S = this.S;
     if (this.talkAt > 0 && S.time >= this.talkAt && this.talkPos) {
       this.talkAt = -1;
-      S.play('разговор', this.talkPos, {}, 'разговор: напарник и водитель', 'script', true, true);
+      if (this.talkSound) S.play('разговор', this.talkPos, {}, 'разговор: напарник и водитель', 'script', true, true);
       this.speech(S.bank.dur('talk'));
     }
     const talking = S.time < this.speechUntil;

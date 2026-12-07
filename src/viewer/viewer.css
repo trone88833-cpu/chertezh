@@ -749,6 +749,8 @@
 }
 .vw-door .st {
   white-space: nowrap;
+  /* у кнопок этапов редактора тот же класс .st и ширина 26 px — плашке нужна своя ширина, по тексту */
+  width: auto;
 }
 .vw-note.vw-warn {
   color: #f0a43a;
@@ -921,4 +923,10 @@
   .editor.viewer.vw-arrange .vw-ticket .tt {
     font-size: 14px;
   }
+}
+/* миссии от зрителей: название, описание мелко */
+.vw-cm .t small {
+  color: var(--dim);
+  font-size: 12px;
+  line-height: 1.35;
 }

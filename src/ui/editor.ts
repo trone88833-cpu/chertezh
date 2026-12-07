@@ -1,6 +1,6 @@
 // Окно редактора: верхняя строка (этап, время, сцена, камера), слева «Мир» и «Скрипт», в центре
 // окно мира, справа «Свойства» и «Таблицы», снизу «Системы», «Профайлер», «Загрузка и память», «Консоль».
-import { ENGINE_NAME, ENGINE_NAME_NOTE, MAX_BUILT_STAGE, STAGES } from '../config';
+import { ENGINE_NAME, MAX_BUILT_STAGE, STAGES } from '../config';
 import { button, h, select } from './dom';
 
 export type DockTab = 'script' | 'tables' | 'systems' | 'profiler' | 'frame' | 'limit' | 'streaming' | 'sound' | 'console';
@@ -39,7 +39,7 @@ export class EditorShell {
 
     // ── верхняя строка
     const top = h('div', 'toolbar');
-    const brand = h('div', 'brand', `<b>${ENGINE_NAME}</b><span>${ENGINE_NAME_NOTE}</span>`);
+    const brand = h('div', 'brand', `<b>${ENGINE_NAME}</b>`);
     const stagesBox = h('div', 'grp stages');
     stagesBox.appendChild(h('span', 'lbl', 'Этап'));
     const stages = STAGES.map((s) => {

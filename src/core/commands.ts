@@ -13,12 +13,18 @@ export interface GameWorld {
   loader: Loader;
   spawnCar(row: Tables['машины'][number], place: PlaceRow): Car;
   findCar(name: string): Car | null;
+  /** все машины в мире */
+  cars: Car[];
   pathTo(car: Car, place: PlaceRow): THREE.Vector3[];
 }
 
 let W: GameWorld;
 export function bindWorld(w: GameWorld) {
   W = w;
+}
+/** мир для своих приказов и цехов (src/custom/) */
+export function world(): GameWorld {
+  return W;
 }
 
 const carNames = () => W.tables.машины.map((r) => r.имя);
@@ -44,6 +50,13 @@ function* waitLoad(c: CmdCtx, file: string, cube: Cube): CmdGen {
   c.log(`Скрипт ждёт: «${file}» ещё не в памяти — каждый такт спрашивает «загружено?»`, 'warn', 'script');
   let polls = 0;
   while (!W.loader.isLoaded(file)) {
+    // загрузчик отказал (места в памяти нет, а всё, что там лежит, нужно) — ждать нечего: приказ не выполнен
+    if (!W.loader.queue.some((q) => q.file.name === file)) {
+      c.log(`Скрипт: «${file}» не загрузится — загрузчик отказал, приказ не выполнен`, 'err', 'script');
+      cube.status = 'fail';
+      cube.note = '';
+      return;
+    }
     polls++;
     cube.note = `ждёт загрузку «${file}» · ${Math.round(W.loader.progress(file) * 100)} % · спросил ${polls} раз`;
     c.e.emit({ type: 'pulse', from: 'script', to: 'exec', kind: 'routine', dur: 0.25 });
@@ -80,6 +93,7 @@ export const COMMANDS: Record<string, CommandDef> = {
       yield* c.hold(0.45);
       yield* c.send('tables', 'exec', 0.45, 'reply');
       yield* waitLoad(c, `${r.модель}.mdl`, cube);
+      if (cube.status === 'fail') return;
       yield* c.send('exec', 'physics');
       W.spawnCar(r, place.row);
       c.log(`Физика: новое тело «${r.имя}» — ${r.масса} кг, 4 колеса на подвеске`, 'ok', 'physics');
@@ -127,7 +141,7 @@ export const COMMANDS: Record<string, CommandDef> = {
         yield WAIT;
       }
       cube.note = '';
-      c.log(`«${a.машина}» приехала к «${a.место}»`, 'ok', 'physics');
+      if (arrived) c.log(`«${a.машина}» приехала к «${a.место}»`, 'ok', 'physics');
     },
   },
   wait: {

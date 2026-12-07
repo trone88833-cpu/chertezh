@@ -68,6 +68,8 @@ export class MissionActors {
     this.partner = new Mannequin({ height: heights.напарник, label: 'Напарник', color: '#b8bcc4' });
     this.driver.name = 'Водитель';
     this.partner.name = 'Напарник';
+    // стоят в метре друг от друга — подпись второго выше на строку, чтобы подписи не налезали
+    this.partner.tag?.position.setY(this.partner.tag.position.y + 0.34);
     // стоят на тротуаре у дома, рядом с машиной
     this.driver.position.set(-14.6, 0.14, 4.9);
     this.partner.position.set(-13.4, 0.14, 4.9);

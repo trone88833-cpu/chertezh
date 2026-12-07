@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- значок ЧЕРТЕЖА: тёмный квадрат редактора, сетка и буква «Ч» цветом цеха скриптов -->
+  <rect width="64" height="64" rx="12" fill="#16181c"/>
+  <path d="M16 8v48M32 8v48M48 8v48M8 16h48M8 32h48M8 48h48" stroke="#2a2f37" stroke-width="1.5"/>
+  <path d="M20 14v16c0 6 4 9 10 9h6M42 14v38" fill="none" stroke="#f0a43a" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
