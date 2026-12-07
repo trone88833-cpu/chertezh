@@ -22,7 +22,7 @@ type TgWebApp = {
 };
 
 /** Ссылка на мини-приложение, когда появится бот (например https://t.me/имя_бота/движок). Пока пусто — делимся адресом страницы. */
-export const TG_APP_LINK = '';
+export const TG_APP_LINK = 'https://t.me/chertezh_engine_bot/myapp';
 /** Адрес репозитория на GitHub, когда он появится. Пока пусто — строки «Исходники — на GitHub» нет. */
 export const GITHUB_LINK = 'https://github.com/trone88833-cpu/chertezh';
 

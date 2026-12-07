@@ -1,6 +1,6 @@
 # ЧЕРТЁЖ (Chertezh) — a teaching game engine where you can see everything
 
-**Play in Telegram:** _link on video release day_ · **Watch the video:** _link on video release day_ · **Questions — Telegram channel:** _link on video release day_ · [Русский](README.md)
+**Play — [in Telegram](https://t.me/chertezh_engine_bot/myapp)** · **Watch the video:** _link on video release day_ · **Questions — Telegram channel:** _link on video release day_ · [Русский](README.md)
 
 **What it is.** A small browser game engine built after the structure of RAGE, the engine Rockstar uses for its
 games. It exists to understand how a big game engine works inside, not to make real games. Everything that is
